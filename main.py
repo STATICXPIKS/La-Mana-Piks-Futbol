@@ -22,7 +22,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="4.2.0"
+    version="4.3.0"
 )
 
 app.add_middleware(
@@ -189,6 +189,97 @@ def filter_team_news(all_news: List[Dict[str, Any]], home_espn: str, away_espn: 
         if any(k in txt for k in ka) and len(na) < 5:
             na.append(entry)
     return {"noticias_y_alertas_local": nh, "noticias_y_alertas_visitante": na}
+
+def _fetch_url_events(url: str) -> list:
+    try:
+        resp = requests.get(url, timeout=5, headers=HTTP_HEADERS)
+        if resp.status_code == 200:
+            return resp.json().get("events", [])
+    except Exception:
+        pass
+    return []
+
+def get_recent_cup_matches_cached(known_teams: list) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Consulta en paralelo los últimos 6 días de UEFA Champions League, Europa League,
+    Conference League, FA Cup y Carabao Cup en ESPN para detectar doble competencia real.
+    """
+    cached = get_cached("cup_recent_matches")
+    if cached is not None:
+        return cached
+
+    competitions = [
+        ("UEFA Champions", "uefa.champions"),
+        ("Europa League", "uefa.europa"),
+        ("Conference League", "uefa.europa.conf"),
+        ("FA Cup", "eng.fa"),
+        ("Carabao Cup", "eng.league_cup"),
+    ]
+    now = datetime.now(timezone.utc)
+    urls = []
+    for torneo_name, slug in competitions:
+        for d in range(0, 6):
+            day_str = (now - timedelta(days=d)).strftime("%Y%m%d")
+            urls.append((torneo_name, f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard?dates={day_str}"))
+
+    team_cups: Dict[str, List[Dict[str, Any]]] = {}
+
+    def _fetch_tagged(item):
+        t_name, u = item
+        return t_name, _fetch_url_events(u)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(_fetch_tagged, it) for it in urls]
+        for fut in as_completed(futures):
+            torneo_name, events = fut.result()
+            for ev in events:
+                comp = ev.get("competitions", [{}])[0]
+                state = comp.get("status", {}).get("type", {}).get("state", "")
+                if state != "post":
+                    continue
+                raw_date = ev.get("date", "")
+                try:
+                    ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                except Exception:
+                    continue
+
+                for c in comp.get("competitors", []):
+                    t_espn = c.get("team", {}).get("displayName", "")
+                    t_norm = normalize_team(t_espn, known_teams)
+                    if t_norm in known_teams:
+                        team_cups.setdefault(t_norm, []).append({
+                            "torneo": torneo_name,
+                            "fecha_dt": ev_dt,
+                            "fue_visitante": c.get("homeAway") == "away"
+                        })
+
+    set_cached("cup_recent_matches", team_cups)
+    return team_cups
+
+def _build_cup_fatigue_for_match(
+    team_cups: Dict[str, List[Dict[str, Any]]],
+    home: str,
+    away: str,
+    match_dt: datetime
+) -> Dict[str, Any]:
+    def eval_team(team_name: str):
+        juegos = [j for j in team_cups.get(team_name, []) if j["fecha_dt"] < match_dt]
+        if not juegos:
+            return None
+        ultimo = max(juegos, key=lambda x: x["fecha_dt"])
+        dias = max(1, (match_dt - ultimo["fecha_dt"]).days)
+        if dias <= 6:
+            return {
+                "torneo": ultimo["torneo"],
+                "dias_desde_copa": dias,
+                "fue_visitante": ultimo["fue_visitante"]
+            }
+        return None
+
+    return {
+        "local": eval_team(home),
+        "visitante": eval_team(away)
+    }
 
 def get_standings_cached(known_teams: list) -> List[Dict[str, Any]]:
     cached = get_cached("standings_raw")
@@ -381,15 +472,6 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
         })
     return parsed
 
-def _fetch_url_events(url: str) -> list:
-    try:
-        resp = requests.get(url, timeout=5, headers=HTTP_HEADERS)
-        if resp.status_code == 200:
-            return resp.json().get("events", [])
-    except Exception:
-        pass
-    return []
-
 def fetch_full_round_espn_slate(known_teams: list) -> list:
     now = datetime.now(timezone.utc)
     limit_dt = now + timedelta(days=11)
@@ -409,7 +491,6 @@ def fetch_full_round_espn_slate(known_teams: list) -> list:
                 slate.extend(parse_espn_events_to_slate(events, known_teams, seen_ids, now, limit_dt))
 
     slate.sort(key=lambda x: x["fecha_utc"])
-    # Garantizar exactamente 20 juegos (10 de Jornada 13 + 10 de Jornada 14)
     slate = slate[:20]
     for idx, item in enumerate(slate):
         item["jornada_num"] = 13 + (idx // 10)
@@ -517,14 +598,11 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
         save_audit_store(store)
 
 def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
-    """
-    Recupera los 10 partidos completos de la jornada recién concluida (últimos 5 días)
-    para mostrar su auditoría completa (✓/✗) durante 72 horas.
-    """
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=5)
     hist_df = get_historical_cached()
     known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
+    team_cups = get_recent_cup_matches_cached(known_teams)
     changed = False
 
     finished_events = []
@@ -550,7 +628,6 @@ def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
             seen_ev.add(ev_id)
             finished_events.append((ev_dt, ev))
 
-    # Ordenar cronológicamente y tomar exactamente los 10 partidos de la última jornada jugada
     finished_events.sort(key=lambda x: x[0])
     finished_events = finished_events[-10:]
 
@@ -570,13 +647,15 @@ def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
         ag = int(ac.get("score", 0))
 
         windows = extract_team_windows(hist_df, home, away, ev_dt)
+        cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, ev_dt)
         dep = analyze_sports_and_context(
             df=hist_df,
             home_team=home,
             away_team=away,
             windows=windows,
             injuries={"local": [], "visitante": []},
-            former_players=[]
+            former_players=[],
+            cup_fatigue=cup_fat
         )
         p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
         pick = seleccionar_pick_inteligente(dep, home, away)
@@ -615,7 +694,7 @@ def _get_tactical_cached(hist_df, home: str, away: str) -> Dict[str, Any]:
         _TACTICAL_CACHE[key] = analyze_tactical_styles_and_neutralization(hist_df, home, away)
     return _TACTICAL_CACHE[key]
 
-def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_rss) -> Dict[str, Any]:
+def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_rss, team_cups) -> Dict[str, Any]:
     ref_date = datetime.fromisoformat(match["fecha_utc"].replace("Z", "+00:00"))
     home = match["local_modelo"]
     away = match["visitante_modelo"]
@@ -628,13 +707,16 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
     )
 
     windows = extract_team_windows(hist_df, home, away, ref_date)
+    cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, ref_date)
+
     bloque_deportivo = analyze_sports_and_context(
         df=hist_df,
         home_team=home,
         away_team=away,
         windows=windows,
         injuries=match["bajas_reportadas"],
-        former_players=match["jugadores_en_ambos_equipos"]
+        former_players=match["jugadores_en_ambos_equipos"],
+        cup_fatigue=cup_fat
     )
 
     bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
@@ -669,8 +751,9 @@ def _run_background_compute():
         hist_df = get_historical_cached()
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
 
-        _STEP_STATUS = "2/4 Consultando ESPN"
+        _STEP_STATUS = "2/4 Consultando ESPN y Copas UEFA"
         slate = fetch_full_round_espn_slate(known_teams)
+        team_cups = get_recent_cup_matches_cached(known_teams)
 
         _STEP_STATUS = "3/4 Tabla y noticias"
         standings_table = get_standings_cached(known_teams)
@@ -681,7 +764,7 @@ def _run_background_compute():
         for idx, m in enumerate(slate, start=1):
             _STEP_STATUS = f"4/4 Simulando partido {idx}/{len(slate)}"
             try:
-                res_item = _analyze_single_match(m, hist_df, standings_table, all_rss)
+                res_item = _analyze_single_match(m, hist_df, standings_table, all_rss, team_cups)
                 resultados.append(res_item)
             except Exception as match_err:
                 _LAST_ERROR = f"{m.get('local_modelo')} vs {m.get('visitante_modelo')}: {match_err}"
@@ -760,7 +843,6 @@ def get_premier_real_audit() -> Dict[str, Any]:
         changed = False
         now = datetime.now(timezone.utc)
 
-        # Garantizar que los 10 juegos de la jornada concluida estén presentes para auditoría
         fin_count = sum(1 for r in registros.values() if r.get("estado") == "FINALIZADO")
         if fin_count < 10:
             if _backfill_recent_finished_matches(registros):
@@ -796,7 +878,6 @@ def get_premier_real_audit() -> Dict[str, Any]:
             except Exception:
                 continue
 
-        # Agrupar cronológicamente en bloques de 10 partidos por jornada (10 J12, 10 J13, 10 J14)
         all_sorted = sorted(registros.values(), key=lambda x: x["fecha_utc"])
         fin_list = [x for x in all_sorted if x.get("estado") == "FINALIZADO"][-10:]
         pend_list = [x for x in all_sorted if x.get("estado") != "FINALIZADO"][:20]
@@ -871,16 +952,20 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
 
         standings_table = get_standings_cached(known_teams)
         all_rss = get_rss_feed_cached()
+        team_cups = get_recent_cup_matches_cached(known_teams)
 
         now = datetime.now(timezone.utc)
         windows = extract_team_windows(hist_df, home, away, now)
+        cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, now)
+
         bloque_deportivo = analyze_sports_and_context(
             df=hist_df,
             home_team=home,
             away_team=away,
             windows=windows,
             injuries={"local": [], "visitante": []},
-            former_players=[]
+            former_players=[],
+            cup_fatigue=cup_fat
         )
         bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
         bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = build_table_pressure_from_cached(
