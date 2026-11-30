@@ -22,7 +22,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="4.0.0"
+    version="4.1.0"
 )
 
 app.add_middleware(
@@ -42,7 +42,7 @@ _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
 _STEP_STATUS = "Iniciando"
 CACHE_TTL_SECONDS = 3600
-AUDIT_RETENTION_HOURS = 36
+AUDIT_RETENTION_HOURS = 48
 DISK_CACHE_FILE = "jornada_cache_v3.json"
 AUDIT_LOG_FILE = "auditoria_jornada_activa.json"
 MODEL_START_DATE = "2026-11-25"
@@ -252,6 +252,33 @@ def get_standings_cached(known_teams: list) -> List[Dict[str, Any]]:
         set_cached("standings_raw", standings_list)
     return standings_list
 
+def _infer_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: datetime) -> int:
+    """
+    Obtiene el número real de jornada de la Premier League (1..38) desde ESPN
+    o a partir de los partidos jugados de los equipos.
+    """
+    week_num = ev.get("week", {}).get("number")
+    if isinstance(week_num, int) and 1 <= week_num <= 38:
+        return week_num
+
+    # Estimar desde el récord de temporada del equipo (ej. "5-3-4" -> 12 jugados -> jornada 13)
+    for c in (home_c, away_c):
+        rec_summary = c.get("records", [{}])[0].get("summary", "")
+        if "-" in rec_summary:
+            try:
+                parts = [int(x) for x in rec_summary.split("-")[:3]]
+                if len(parts) == 3:
+                    played = sum(parts)
+                    state = ev.get("competitions", [{}])[0].get("status", {}).get("type", {}).get("state", "")
+                    return min(38, max(1, played if state == "post" else played + 1))
+            except Exception:
+                pass
+
+    # Respaldo calendario Premier League 2026-27 (inicio ~15 Ago 2026)
+    season_start = datetime(2026, 8, 15, tzinfo=timezone.utc)
+    days_elapsed = max(0, (ev_dt - season_start).days)
+    return min(38, max(1, (days_elapsed // 7) + 1))
+
 def build_table_pressure_from_cached(table: List[Dict[str, Any]], home_team: str, away_team: str) -> Dict[str, Any]:
     if len(table) < 18:
         return {"estado": "Tabla no disponible"}
@@ -313,6 +340,7 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
         home_c = next(c for c in competitors if c["homeAway"] == "home")
         away_c = next(c for c in competitors if c["homeAway"] == "away")
 
+        jornada_num = _infer_jornada_number(ev, home_c, away_c, ev_dt)
         home_espn = home_c["team"]["displayName"]
         away_espn = away_c["team"]["displayName"]
         home_norm = normalize_team(home_espn, known_teams)
@@ -344,6 +372,7 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
 
         parsed.append({
             "event_id": ev_id,
+            "jornada_num": jornada_num,
             "fecha_utc": raw_date,
             "estado": comp.get("status", {}).get("type", {}).get("description", "Scheduled"),
             "local_espn": home_espn,
@@ -465,6 +494,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
 
         registros[ev_id] = {
             "event_id": ev_id,
+            "jornada_num": int(info.get("jornada_num", 13)),
             "fecha_utc": info["fecha_utc"],
             "emitido_utc": datetime.now(timezone.utc).isoformat(),
             "local": home,
@@ -489,10 +519,6 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
         save_audit_store(store)
 
 def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
-    """
-    Si Render se reinició tras el fin de semana, recupera automáticamente
-    los partidos finalizados en las últimas 36 horas y los califica con ✓ o ✗.
-    """
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=AUDIT_RETENTION_HOURS)
     hist_df = get_historical_cached()
@@ -522,6 +548,7 @@ def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
             comps = comp["competitors"]
             hc = next(c for c in comps if c["homeAway"] == "home")
             ac = next(c for c in comps if c["homeAway"] == "away")
+            jornada_num = _infer_jornada_number(ev, hc, ac, ev_dt)
             home_espn = hc["team"]["displayName"]
             away_espn = ac["team"]["displayName"]
             home = normalize_team(home_espn, known_teams)
@@ -546,6 +573,7 @@ def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
 
             registros[ev_id] = {
                 "event_id": ev_id,
+                "jornada_num": jornada_num,
                 "fecha_utc": raw_date,
                 "emitido_utc": raw_date,
                 "local": home,
@@ -607,6 +635,7 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
     return {
         "partido_info": {
             "event_id": match["event_id"],
+            "jornada_num": match.get("jornada_num", 13),
             "fecha_utc": match["fecha_utc"],
             "estado": match["estado"],
             "local": match["local_espn"],
@@ -718,12 +747,10 @@ def get_premier_real_audit() -> Dict[str, Any]:
         changed = False
         now = datetime.now(timezone.utc)
 
-        # 1. Si no hay partidos finalizados en memoria, revisar si hubo juegos en las últimas 36h
         if not any(r.get("estado") == "FINALIZADO" for r in registros.values()):
             if _backfill_recent_finished_matches(registros):
                 changed = True
 
-        # 2. Verificar partidos pendientes que ya concluyeron y calificarlos con ✓ o ✗
         for ev_id, reg in list(registros.items()):
             if reg.get("estado") == "FINALIZADO":
                 continue
@@ -754,20 +781,58 @@ def get_premier_real_audit() -> Dict[str, Any]:
             except Exception:
                 continue
 
-        # 3. Retener los calificados por 36 horas (mínimo 24h) y limpiar los más antiguos
-        for ev_id, reg in list(registros.items()):
-            if reg.get("estado") == "FINALIZADO":
-                fin_raw = reg.get("finalizado_utc") or reg.get("fecha_utc")
+        # Agrupar por jornada para depurar solo jornadas completas con > 48h desde su último partido
+        jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
+        for reg in registros.values():
+            j_num = int(reg.get("jornada_num", 13))
+            jornadas_map.setdefault(j_num, []).append(reg)
+
+        for j_num, items in list(jornadas_map.items()):
+            todos_fin = all(x.get("estado") == "FINALIZADO" for x in items)
+            if todos_fin and items:
+                ult_fin_str = max((x.get("finalizado_utc") or x.get("fecha_utc")) for x in items)
                 try:
-                    fin_dt = datetime.fromisoformat(fin_raw.replace("Z", "+00:00"))
-                    if (now - fin_dt) > timedelta(hours=AUDIT_RETENTION_HOURS):
-                        del registros[ev_id]
+                    ult_dt = datetime.fromisoformat(ult_fin_str.replace("Z", "+00:00"))
+                    if (now - ult_dt) > timedelta(hours=AUDIT_RETENTION_HOURS):
+                        for x in items:
+                            registros.pop(str(x["event_id"]), None)
+                        del jornadas_map[j_num]
                         changed = True
                 except Exception:
                     pass
 
         if changed:
             save_audit_store(store)
+
+        # Construir resumen ordenado por jornada
+        jornadas_ordenadas = []
+        for j_num in sorted(jornadas_map.keys()):
+            items_j = sorted(jornadas_map[j_num], key=lambda x: x["fecha_utc"])
+            fin_j = [x for x in items_j if x["estado"] == "FINALIZADO"]
+            pend_j = [x for x in items_j if x["estado"] != "FINALIZADO"]
+            ac_pick = sum(1 for x in fin_j if x["acerto_pick"])
+            ac_ml = sum(1 for x in fin_j if x["acerto_1x2"])
+            efec = round((ac_pick / len(fin_j)) * 100.0, 1) if fin_j else 0.0
+
+            if len(fin_j) == len(items_j) and len(items_j) > 0:
+                estado_j = "AUDITADA (FINALIZADA)"
+            elif len(fin_j) > 0:
+                estado_j = "EN CURSO"
+            else:
+                estado_j = "PRÓXIMA (PENDIENTE)"
+
+            jornadas_ordenadas.append({
+                "jornada_num": j_num,
+                "titulo": f"Jornada {j_num}",
+                "estado_jornada": estado_j,
+                "total_partidos": len(items_j),
+                "total_finalizados": len(fin_j),
+                "total_pendientes": len(pend_j),
+                "aciertos_pick": ac_pick,
+                "aciertos_ml": ac_ml,
+                "efectividad_pct": efec,
+                "partidos": items_j
+            })
 
         lista = sorted(registros.values(), key=lambda x: x["fecha_utc"])
         finalizados = [x for x in lista if x["estado"] == "FINALIZADO"]
@@ -781,6 +846,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
             "total_finalizados": len(finalizados),
             "aciertos_pick": aciertos_pick,
             "aciertos_ml": aciertos_1x2,
+            "jornadas": jornadas_ordenadas,
             "partidos": lista
         }
     except Exception as e:
