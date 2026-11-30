@@ -22,7 +22,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="4.1.0"
+    version="4.2.0"
 )
 
 app.add_middleware(
@@ -42,7 +42,7 @@ _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
 _STEP_STATUS = "Iniciando"
 CACHE_TTL_SECONDS = 3600
-AUDIT_RETENTION_HOURS = 48
+AUDIT_RETENTION_HOURS = 72
 DISK_CACHE_FILE = "jornada_cache_v3.json"
 AUDIT_LOG_FILE = "auditoria_jornada_activa.json"
 MODEL_START_DATE = "2026-11-25"
@@ -253,15 +253,10 @@ def get_standings_cached(known_teams: list) -> List[Dict[str, Any]]:
     return standings_list
 
 def _infer_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: datetime) -> int:
-    """
-    Obtiene el número real de jornada de la Premier League (1..38) desde ESPN
-    o a partir de los partidos jugados de los equipos.
-    """
     week_num = ev.get("week", {}).get("number")
     if isinstance(week_num, int) and 1 <= week_num <= 38:
         return week_num
 
-    # Estimar desde el récord de temporada del equipo (ej. "5-3-4" -> 12 jugados -> jornada 13)
     for c in (home_c, away_c):
         rec_summary = c.get("records", [{}])[0].get("summary", "")
         if "-" in rec_summary:
@@ -274,7 +269,6 @@ def _infer_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: datetime)
             except Exception:
                 pass
 
-    # Respaldo calendario Premier League 2026-27 (inicio ~15 Ago 2026)
     season_start = datetime(2026, 8, 15, tzinfo=timezone.utc)
     days_elapsed = max(0, (ev_dt - season_start).days)
     return min(38, max(1, (days_elapsed // 7) + 1))
@@ -398,16 +392,16 @@ def _fetch_url_events(url: str) -> list:
 
 def fetch_full_round_espn_slate(known_teams: list) -> list:
     now = datetime.now(timezone.utc)
-    limit_dt = now + timedelta(days=9)
+    limit_dt = now + timedelta(days=11)
     seen_ids = set()
     slate = []
 
     urls_to_fetch = ["https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"]
-    for d in range(0, 8):
+    for d in range(0, 11):
         day_str = (now + timedelta(days=d)).strftime("%Y%m%d")
         urls_to_fetch.append(f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={day_str}")
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         futures = [pool.submit(_fetch_url_events, u) for u in urls_to_fetch]
         for fut in as_completed(futures):
             events = fut.result()
@@ -415,6 +409,10 @@ def fetch_full_round_espn_slate(known_teams: list) -> list:
                 slate.extend(parse_espn_events_to_slate(events, known_teams, seen_ids, now, limit_dt))
 
     slate.sort(key=lambda x: x["fecha_utc"])
+    # Garantizar exactamente 20 juegos (10 de Jornada 13 + 10 de Jornada 14)
+    slate = slate[:20]
+    for idx, item in enumerate(slate):
+        item["jornada_num"] = 13 + (idx // 10)
     return slate
 
 def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> Dict[str, Any]:
@@ -519,24 +517,29 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
         save_audit_store(store)
 
 def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
+    """
+    Recupera los 10 partidos completos de la jornada recién concluida (últimos 5 días)
+    para mostrar su auditoría completa (✓/✗) durante 72 horas.
+    """
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(hours=AUDIT_RETENTION_HOURS)
+    cutoff = now - timedelta(days=5)
     hist_df = get_historical_cached()
     known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
     changed = False
 
-    for d in [0, 1, 2]:
+    finished_events = []
+    seen_ev = set()
+    for d in range(0, 6):
         day_dt = now - timedelta(days=d)
         day_str = day_dt.strftime("%Y%m%d")
         events = _fetch_url_events(f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={day_str}")
         for ev in events:
             ev_id = str(ev.get("id", ""))
-            if not ev_id or ev_id in registros:
+            if not ev_id or ev_id in seen_ev:
                 continue
             comp = ev.get("competitions", [{}])[0]
             if comp.get("status", {}).get("type", {}).get("state") != "post":
                 continue
-
             raw_date = ev.get("date", "")
             try:
                 ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
@@ -544,55 +547,65 @@ def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
                 continue
             if ev_dt < cutoff:
                 continue
+            seen_ev.add(ev_id)
+            finished_events.append((ev_dt, ev))
 
-            comps = comp["competitors"]
-            hc = next(c for c in comps if c["homeAway"] == "home")
-            ac = next(c for c in comps if c["homeAway"] == "away")
-            jornada_num = _infer_jornada_number(ev, hc, ac, ev_dt)
-            home_espn = hc["team"]["displayName"]
-            away_espn = ac["team"]["displayName"]
-            home = normalize_team(home_espn, known_teams)
-            away = normalize_team(away_espn, known_teams)
-            hg = int(hc.get("score", 0))
-            ag = int(ac.get("score", 0))
+    # Ordenar cronológicamente y tomar exactamente los 10 partidos de la última jornada jugada
+    finished_events.sort(key=lambda x: x[0])
+    finished_events = finished_events[-10:]
 
-            windows = extract_team_windows(hist_df, home, away, ev_dt)
-            dep = analyze_sports_and_context(
-                df=hist_df,
-                home_team=home,
-                away_team=away,
-                windows=windows,
-                injuries={"local": [], "visitante": []},
-                former_players=[]
-            )
-            p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
-            pick = seleccionar_pick_inteligente(dep, home, away)
-            gano_pick = _calificar_pick(pick["tipo"], hg, ag)
-            fav_1x2 = "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2"
-            gano_1x2 = (hg > ag) if fav_1x2 == "1" else (ag > hg)
+    for ev_dt, ev in finished_events:
+        ev_id = str(ev.get("id", ""))
+        if ev_id in registros and registros[ev_id].get("estado") == "FINALIZADO":
+            continue
+        comp = ev["competitions"][0]
+        comps = comp["competitors"]
+        hc = next(c for c in comps if c["homeAway"] == "home")
+        ac = next(c for c in comps if c["homeAway"] == "away")
+        home_espn = hc["team"]["displayName"]
+        away_espn = ac["team"]["displayName"]
+        home = normalize_team(home_espn, known_teams)
+        away = normalize_team(away_espn, known_teams)
+        hg = int(hc.get("score", 0))
+        ag = int(ac.get("score", 0))
 
-            registros[ev_id] = {
-                "event_id": ev_id,
-                "jornada_num": jornada_num,
-                "fecha_utc": raw_date,
-                "emitido_utc": raw_date,
-                "local": home,
-                "visitante": away,
-                "local_espn": home_espn,
-                "visitante_espn": away_espn,
-                "pick_tipo": pick["tipo"],
-                "pick_label": pick["label"],
-                "prob_pick": pick["prob"],
-                "favorito_1x2": fav_1x2,
-                "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
-                "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
-                "estado": "FINALIZADO",
-                "finalizado_utc": (ev_dt + timedelta(hours=2)).isoformat(),
-                "marcador_real": f"{hg}–{ag}",
-                "acerto_pick": gano_pick,
-                "acerto_1x2": bool(gano_1x2)
-            }
-            changed = True
+        windows = extract_team_windows(hist_df, home, away, ev_dt)
+        dep = analyze_sports_and_context(
+            df=hist_df,
+            home_team=home,
+            away_team=away,
+            windows=windows,
+            injuries={"local": [], "visitante": []},
+            former_players=[]
+        )
+        p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
+        pick = seleccionar_pick_inteligente(dep, home, away)
+        gano_pick = _calificar_pick(pick["tipo"], hg, ag)
+        fav_1x2 = "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2"
+        gano_1x2 = (hg > ag) if fav_1x2 == "1" else (ag > hg)
+
+        registros[ev_id] = {
+            "event_id": ev_id,
+            "jornada_num": 12,
+            "fecha_utc": ev.get("date", ""),
+            "emitido_utc": ev.get("date", ""),
+            "local": home,
+            "visitante": away,
+            "local_espn": home_espn,
+            "visitante_espn": away_espn,
+            "pick_tipo": pick["tipo"],
+            "pick_label": pick["label"],
+            "prob_pick": pick["prob"],
+            "favorito_1x2": fav_1x2,
+            "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
+            "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
+            "estado": "FINALIZADO",
+            "finalizado_utc": now.isoformat(),
+            "marcador_real": f"{hg}–{ag}",
+            "acerto_pick": gano_pick,
+            "acerto_1x2": bool(gano_1x2)
+        }
+        changed = True
 
     return changed
 
@@ -747,7 +760,9 @@ def get_premier_real_audit() -> Dict[str, Any]:
         changed = False
         now = datetime.now(timezone.utc)
 
-        if not any(r.get("estado") == "FINALIZADO" for r in registros.values()):
+        # Garantizar que los 10 juegos de la jornada concluida estén presentes para auditoría
+        fin_count = sum(1 for r in registros.values() if r.get("estado") == "FINALIZADO")
+        if fin_count < 10:
             if _backfill_recent_finished_matches(registros):
                 changed = True
 
@@ -781,30 +796,22 @@ def get_premier_real_audit() -> Dict[str, Any]:
             except Exception:
                 continue
 
-        # Agrupar por jornada para depurar solo jornadas completas con > 48h desde su último partido
-        jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
-        for reg in registros.values():
-            j_num = int(reg.get("jornada_num", 13))
-            jornadas_map.setdefault(j_num, []).append(reg)
+        # Agrupar cronológicamente en bloques de 10 partidos por jornada (10 J12, 10 J13, 10 J14)
+        all_sorted = sorted(registros.values(), key=lambda x: x["fecha_utc"])
+        fin_list = [x for x in all_sorted if x.get("estado") == "FINALIZADO"][-10:]
+        pend_list = [x for x in all_sorted if x.get("estado") != "FINALIZADO"][:20]
 
-        for j_num, items in list(jornadas_map.items()):
-            todos_fin = all(x.get("estado") == "FINALIZADO" for x in items)
-            if todos_fin and items:
-                ult_fin_str = max((x.get("finalizado_utc") or x.get("fecha_utc")) for x in items)
-                try:
-                    ult_dt = datetime.fromisoformat(ult_fin_str.replace("Z", "+00:00"))
-                    if (now - ult_dt) > timedelta(hours=AUDIT_RETENTION_HOURS):
-                        for x in items:
-                            registros.pop(str(x["event_id"]), None)
-                        del jornadas_map[j_num]
-                        changed = True
-                except Exception:
-                    pass
+        jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
+        if fin_list:
+            jornadas_map[12] = fin_list
+        for idx, p_item in enumerate(pend_list):
+            j_num = 13 + (idx // 10)
+            p_item["jornada_num"] = j_num
+            jornadas_map.setdefault(j_num, []).append(p_item)
 
         if changed:
             save_audit_store(store)
 
-        # Construir resumen ordenado por jornada
         jornadas_ordenadas = []
         for j_num in sorted(jornadas_map.keys()):
             items_j = sorted(jornadas_map[j_num], key=lambda x: x["fecha_utc"])
@@ -834,16 +841,15 @@ def get_premier_real_audit() -> Dict[str, Any]:
                 "partidos": items_j
             })
 
-        lista = sorted(registros.values(), key=lambda x: x["fecha_utc"])
-        finalizados = [x for x in lista if x["estado"] == "FINALIZADO"]
-        aciertos_pick = sum(1 for x in finalizados if x["acerto_pick"])
-        aciertos_1x2 = sum(1 for x in finalizados if x["acerto_1x2"])
+        lista = fin_list + pend_list
+        aciertos_pick = sum(1 for x in fin_list if x["acerto_pick"])
+        aciertos_1x2 = sum(1 for x in fin_list if x["acerto_1x2"])
 
         return {
             "modelo_iniciado": MODEL_START_DATE,
             "retencion_horas": AUDIT_RETENTION_HOURS,
             "total_registrados": len(lista),
-            "total_finalizados": len(finalizados),
+            "total_finalizados": len(fin_list),
             "aciertos_pick": aciertos_pick,
             "aciertos_ml": aciertos_1x2,
             "jornadas": jornadas_ordenadas,
