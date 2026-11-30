@@ -22,7 +22,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="3.9.0"
+    version="4.0.0"
 )
 
 app.add_middleware(
@@ -42,8 +42,9 @@ _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
 _STEP_STATUS = "Iniciando"
 CACHE_TTL_SECONDS = 3600
+AUDIT_RETENTION_HOURS = 36
 DISK_CACHE_FILE = "jornada_cache_v3.json"
-AUDIT_LOG_FILE = "auditoria_real_picks_v2.json"
+AUDIT_LOG_FILE = "auditoria_jornada_activa.json"
 MODEL_START_DATE = "2026-11-25"
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -416,6 +417,18 @@ def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> D
         return {"tipo": "1X", "label": f"{home} o Empate (1X)", "prob": p1x}
     return {"tipo": "X2", "label": f"{away} o Empate (X2)", "prob": px2}
 
+def _calificar_pick(p_tipo: str, hg: int, ag: int) -> bool:
+    return bool(
+        (p_tipo == "1X" and hg >= ag) or
+        (p_tipo == "X2" and ag >= hg) or
+        (p_tipo == "1" and hg > ag) or
+        (p_tipo == "2" and ag > hg) or
+        (p_tipo == "O25" and (hg + ag) > 2.5) or
+        (p_tipo == "U25" and (hg + ag) < 2.5) or
+        (p_tipo == "BTTS_Y" and (hg > 0 and ag > 0)) or
+        (p_tipo == "BTTS_N" and (hg == 0 or ag == 0))
+    )
+
 def load_audit_store() -> Dict[str, Any]:
     if os.path.exists(AUDIT_LOG_FILE):
         try:
@@ -465,6 +478,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
             "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
             "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
             "estado": "PENDIENTE",
+            "finalizado_utc": None,
             "marcador_real": None,
             "acerto_pick": None,
             "acerto_1x2": None
@@ -473,6 +487,86 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
 
     if changed:
         save_audit_store(store)
+
+def _backfill_recent_finished_matches(registros: Dict[str, Any]) -> bool:
+    """
+    Si Render se reinició tras el fin de semana, recupera automáticamente
+    los partidos finalizados en las últimas 36 horas y los califica con ✓ o ✗.
+    """
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=AUDIT_RETENTION_HOURS)
+    hist_df = get_historical_cached()
+    known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
+    changed = False
+
+    for d in [0, 1, 2]:
+        day_dt = now - timedelta(days=d)
+        day_str = day_dt.strftime("%Y%m%d")
+        events = _fetch_url_events(f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={day_str}")
+        for ev in events:
+            ev_id = str(ev.get("id", ""))
+            if not ev_id or ev_id in registros:
+                continue
+            comp = ev.get("competitions", [{}])[0]
+            if comp.get("status", {}).get("type", {}).get("state") != "post":
+                continue
+
+            raw_date = ev.get("date", "")
+            try:
+                ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            except Exception:
+                continue
+            if ev_dt < cutoff:
+                continue
+
+            comps = comp["competitors"]
+            hc = next(c for c in comps if c["homeAway"] == "home")
+            ac = next(c for c in comps if c["homeAway"] == "away")
+            home_espn = hc["team"]["displayName"]
+            away_espn = ac["team"]["displayName"]
+            home = normalize_team(home_espn, known_teams)
+            away = normalize_team(away_espn, known_teams)
+            hg = int(hc.get("score", 0))
+            ag = int(ac.get("score", 0))
+
+            windows = extract_team_windows(hist_df, home, away, ev_dt)
+            dep = analyze_sports_and_context(
+                df=hist_df,
+                home_team=home,
+                away_team=away,
+                windows=windows,
+                injuries={"local": [], "visitante": []},
+                former_players=[]
+            )
+            p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
+            pick = seleccionar_pick_inteligente(dep, home, away)
+            gano_pick = _calificar_pick(pick["tipo"], hg, ag)
+            fav_1x2 = "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2"
+            gano_1x2 = (hg > ag) if fav_1x2 == "1" else (ag > hg)
+
+            registros[ev_id] = {
+                "event_id": ev_id,
+                "fecha_utc": raw_date,
+                "emitido_utc": raw_date,
+                "local": home,
+                "visitante": away,
+                "local_espn": home_espn,
+                "visitante_espn": away_espn,
+                "pick_tipo": pick["tipo"],
+                "pick_label": pick["label"],
+                "prob_pick": pick["prob"],
+                "favorito_1x2": fav_1x2,
+                "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
+                "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
+                "estado": "FINALIZADO",
+                "finalizado_utc": (ev_dt + timedelta(hours=2)).isoformat(),
+                "marcador_real": f"{hg}–{ag}",
+                "acerto_pick": gano_pick,
+                "acerto_1x2": bool(gano_1x2)
+            }
+            changed = True
+
+    return changed
 
 def _get_tactical_cached(hist_df, home: str, away: str) -> Dict[str, Any]:
     key = f"{home}__{away}"
@@ -620,10 +714,17 @@ def get_premier_league_analysis() -> Dict[str, Any]:
 def get_premier_real_audit() -> Dict[str, Any]:
     try:
         store = load_audit_store()
-        registros = store.get("registros", {})
+        registros = store.setdefault("registros", {})
         changed = False
+        now = datetime.now(timezone.utc)
 
-        for ev_id, reg in registros.items():
+        # 1. Si no hay partidos finalizados en memoria, revisar si hubo juegos en las últimas 36h
+        if not any(r.get("estado") == "FINALIZADO" for r in registros.values()):
+            if _backfill_recent_finished_matches(registros):
+                changed = True
+
+        # 2. Verificar partidos pendientes que ya concluyeron y calificarlos con ✓ o ✗
+        for ev_id, reg in list(registros.items()):
             if reg.get("estado") == "FINALIZADO":
                 continue
             try:
@@ -641,26 +742,29 @@ def get_premier_real_audit() -> Dict[str, Any]:
                                 hg = int(hc.get("score", 0))
                                 ag = int(ac.get("score", 0))
 
-                                p_tipo = reg["pick_tipo"]
-                                gano_pick = (
-                                    (p_tipo == "1X" and hg >= ag) or
-                                    (p_tipo == "X2" and ag >= hg) or
-                                    (p_tipo == "1" and hg > ag) or
-                                    (p_tipo == "2" and ag > hg) or
-                                    (p_tipo == "O25" and (hg + ag) > 2.5) or
-                                    (p_tipo == "U25" and (hg + ag) < 2.5) or
-                                    (p_tipo == "BTTS_Y" and (hg > 0 and ag > 0)) or
-                                    (p_tipo == "BTTS_N" and (hg == 0 or ag == 0))
-                                )
+                                gano_pick = _calificar_pick(reg["pick_tipo"], hg, ag)
                                 gano_1x2 = (hg > ag) if reg["favorito_1x2"] == "1" else (ag > hg)
 
                                 reg["estado"] = "FINALIZADO"
+                                reg["finalizado_utc"] = now.isoformat()
                                 reg["marcador_real"] = f"{hg}–{ag}"
-                                reg["acerto_pick"] = bool(gano_pick)
+                                reg["acerto_pick"] = gano_pick
                                 reg["acerto_1x2"] = bool(gano_1x2)
                                 changed = True
             except Exception:
                 continue
+
+        # 3. Retener los calificados por 36 horas (mínimo 24h) y limpiar los más antiguos
+        for ev_id, reg in list(registros.items()):
+            if reg.get("estado") == "FINALIZADO":
+                fin_raw = reg.get("finalizado_utc") or reg.get("fecha_utc")
+                try:
+                    fin_dt = datetime.fromisoformat(fin_raw.replace("Z", "+00:00"))
+                    if (now - fin_dt) > timedelta(hours=AUDIT_RETENTION_HOURS):
+                        del registros[ev_id]
+                        changed = True
+                except Exception:
+                    pass
 
         if changed:
             save_audit_store(store)
@@ -672,6 +776,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
 
         return {
             "modelo_iniciado": MODEL_START_DATE,
+            "retencion_horas": AUDIT_RETENTION_HOURS,
             "total_registrados": len(lista),
             "total_finalizados": len(finalizados),
             "aciertos_pick": aciertos_pick,
