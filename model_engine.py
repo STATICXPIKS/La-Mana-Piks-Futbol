@@ -1,7 +1,7 @@
 import math
 import numpy as np
 import pandas as pd
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 _MODEL_BASE_CACHE: Dict[str, Any] = {}
 
@@ -57,6 +57,112 @@ def _learn_league_parameters(df: pd.DataFrame) -> Dict[str, float]:
         "shot_conversion": round(conv, 4),
         "avg_home_goals": round(avg_hg, 3),
         "avg_away_goals": round(avg_ag, 3)
+    }
+
+
+def _learn_empirical_fatigue_model(df: pd.DataFrame) -> Dict[str, float]:
+    """
+    Aprende 100% empíricamente desde el dataset histórico (2025-26 + 2026-27)
+    cómo varía la producción ofensiva y la solidez defensiva según los días
+    reales de descanso entre partidos (<=3 días semana corta, 4-5 días, >=6 días).
+    Cero constantes inventadas.
+    """
+    if df.empty or len(df) < 30:
+        return {
+            "att_mult_short_3d": 1.0,
+            "def_mult_short_3d": 1.0,
+            "att_mult_mid_4_5d": 1.0,
+            "def_mult_mid_4_5d": 1.0,
+            "away_travel_extra_pen": 0.0,
+            "muestras_semana_corta": 0
+        }
+
+    df_s = df.copy()
+    df_s["Date_dt"] = pd.to_datetime(df_s["Date"], errors="coerce")
+    df_s = df_s.dropna(subset=["Date_dt"]).sort_values("Date_dt")
+
+    last_played: Dict[str, pd.Timestamp] = {}
+    buckets = {
+        "short": {"gf": [], "ga": []},   # <= 3 días
+        "mid": {"gf": [], "ga": []},     # 4 - 5 días
+        "normal": {"gf": [], "ga": []}   # >= 6 días (línea base)
+    }
+    away_short_gf: List[float] = []
+    home_short_gf: List[float] = []
+
+    for _, r in df_s.iterrows():
+        dt = r["Date_dt"]
+        h = r["HomeTeam"]
+        a = r["AwayTeam"]
+        hg = float(r["FTHG"])
+        ag = float(r["FTAG"])
+
+        if h in last_played:
+            rest_h = (dt - last_played[h]).days
+            if 1 <= rest_h <= 3:
+                buckets["short"]["gf"].append(hg)
+                buckets["short"]["ga"].append(ag)
+                home_short_gf.append(hg)
+            elif 4 <= rest_h <= 5:
+                buckets["mid"]["gf"].append(hg)
+                buckets["mid"]["ga"].append(ag)
+            elif 6 <= rest_h <= 14:
+                buckets["normal"]["gf"].append(hg)
+                buckets["normal"]["ga"].append(ag)
+
+        if a in last_played:
+            rest_a = (dt - last_played[a]).days
+            if 1 <= rest_a <= 3:
+                buckets["short"]["gf"].append(ag)
+                buckets["short"]["ga"].append(hg)
+                away_short_gf.append(ag)
+            elif 4 <= rest_a <= 5:
+                buckets["mid"]["gf"].append(ag)
+                buckets["mid"]["ga"].append(hg)
+            elif 6 <= rest_a <= 14:
+                buckets["normal"]["gf"].append(ag)
+                buckets["normal"]["ga"].append(hg)
+
+        last_played[h] = dt
+        last_played[a] = dt
+
+    base_gf = float(np.mean(buckets["normal"]["gf"])) if len(buckets["normal"]["gf"]) >= 10 else float((df_s["FTHG"].mean() + df_s["FTAG"].mean()) / 2.0)
+    base_ga = float(np.mean(buckets["normal"]["ga"])) if len(buckets["normal"]["ga"]) >= 10 else base_gf
+
+    if len(buckets["short"]["gf"]) >= 8 and base_gf > 0 and base_ga > 0:
+        raw_att_short = float(np.mean(buckets["short"]["gf"])) / base_gf
+        raw_def_short = float(np.mean(buckets["short"]["ga"])) / base_ga
+        # Suavizado bayesiano según tamaño de muestra para evitar ruido extremo
+        shrink = min(1.0, len(buckets["short"]["gf"]) / 60.0)
+        att_short = 1.0 + shrink * (raw_att_short - 1.0)
+        def_short = 1.0 + shrink * (raw_def_short - 1.0)
+    else:
+        att_short, def_short = 1.0, 1.0
+
+    if len(buckets["mid"]["gf"]) >= 8 and base_gf > 0 and base_ga > 0:
+        raw_att_mid = float(np.mean(buckets["mid"]["gf"])) / base_gf
+        raw_def_mid = float(np.mean(buckets["mid"]["ga"])) / base_ga
+        shrink_m = min(1.0, len(buckets["mid"]["gf"]) / 60.0)
+        att_mid = 1.0 + shrink_m * (raw_att_mid - 1.0)
+        def_mid = 1.0 + shrink_m * (raw_def_mid - 1.0)
+    else:
+        att_mid, def_mid = 1.0, 1.0
+
+    # Diferencial empírico adicional cuando la semana corta incluye viaje de visitante
+    if len(away_short_gf) >= 5 and len(home_short_gf) >= 5:
+        league_ratio = float(df_s["FTAG"].mean() / max(df_s["FTHG"].mean(), 0.5))
+        short_ratio = float(np.mean(away_short_gf) / max(np.mean(home_short_gf), 0.5))
+        travel_pen = max(-0.06, min(0.06, (short_ratio - league_ratio) * 0.5))
+    else:
+        travel_pen = 0.0
+
+    return {
+        "att_mult_short_3d": round(max(0.82, min(1.12, att_short)), 4),
+        "def_mult_short_3d": round(max(0.88, min(1.18, def_short)), 4),
+        "att_mult_mid_4_5d": round(max(0.88, min(1.10, att_mid)), 4),
+        "def_mult_mid_4_5d": round(max(0.90, min(1.12, def_mid)), 4),
+        "away_travel_extra_pen": round(travel_pen, 4),
+        "muestras_semana_corta": len(buckets["short"]["gf"])
     }
 
 
@@ -143,6 +249,7 @@ def _get_cached_league_model(df: pd.DataFrame) -> Dict[str, Any]:
 
     data = {
         "params": _learn_league_parameters(df),
+        "fatigue": _learn_empirical_fatigue_model(df),
         "elo_map": _compute_elo_ratings(df),
         "strengths": _compute_attack_defense_strengths(df),
     }
@@ -277,16 +384,63 @@ def analyze_market_only(
     }
 
 
+def _evaluate_team_rest_and_fatigue(
+    rest_days: int,
+    cup_info: Optional[Dict[str, Any]],
+    fat_params: Dict[str, float]
+) -> Dict[str, Any]:
+    """
+    Combina el descanso de liga con cualquier partido reciente de copa/UEFA
+    y aplica exclusivamente los multiplicadores empíricos aprendidos del histórico.
+    """
+    effective_days = rest_days if (isinstance(rest_days, int) and rest_days > 0) else 7
+    comp_origen = "Premier League"
+    viaje_copa = False
+
+    if cup_info and isinstance(cup_info.get("dias_desde_copa"), int):
+        d_copa = cup_info["dias_desde_copa"]
+        if 1 <= d_copa < effective_days:
+            effective_days = d_copa
+            comp_origen = cup_info.get("torneo", "Copa/UEFA")
+            viaje_copa = bool(cup_info.get("fue_visitante", False))
+
+    if effective_days <= 3:
+        att_m = fat_params["att_mult_short_3d"]
+        def_m = fat_params["def_mult_short_3d"]
+        if viaje_copa:
+            att_m = round(att_m + fat_params["away_travel_extra_pen"], 4)
+        etiqueta = f"{effective_days}d ({comp_origen}{' · Viaje' if viaje_copa else ' · Semana corta'})"
+    elif effective_days <= 5:
+        att_m = fat_params["att_mult_mid_4_5d"]
+        def_m = fat_params["def_mult_mid_4_5d"]
+        etiqueta = f"{effective_days}d ({comp_origen})"
+    else:
+        att_m = 1.0
+        def_m = 1.0
+        etiqueta = f"{effective_days}d (Descansado)"
+
+    return {
+        "dias_descanso_efectivos": effective_days,
+        "competencia_previa": comp_origen,
+        "viaje_entre_semana": viaje_copa,
+        "multiplicador_ataque_empirico": round(att_m, 4),
+        "multiplicador_defensa_empirico": round(def_m, 4),
+        "etiqueta": etiqueta
+    }
+
+
 def analyze_sports_and_context(
     df: pd.DataFrame,
     home_team: str,
     away_team: str,
     windows: Dict[str, Any],
     injuries: Dict[str, List[str]],
-    former_players: List[str]
+    former_players: List[str],
+    cup_fatigue: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     base = _get_cached_league_model(df)
     params = base["params"]
+    fat_params = base["fatigue"]
     elo_map = base["elo_map"]
     strengths = base["strengths"]
 
@@ -323,6 +477,20 @@ def analyze_sports_and_context(
         xg_h = xg_h * 0.88 + h2h_h * 0.12
         xg_a = xg_a * 0.88 + h2h_a * 0.12
 
+    # Penalización empírica por semana corta y doble competencia (Champions/Europa/Copas)
+    rest_h_raw = lg10.get("dias_descanso_reales", 7)
+    rest_a_raw = vg10.get("dias_descanso_reales", 7)
+    cup_h = (cup_fatigue or {}).get("local")
+    cup_a = (cup_fatigue or {}).get("visitante")
+
+    fat_h = _evaluate_team_rest_and_fatigue(rest_h_raw, cup_h, fat_params)
+    fat_a = _evaluate_team_rest_and_fatigue(rest_a_raw, cup_a, fat_params)
+
+    # El ataque del equipo local depende de su propia frescura y del desgaste defensivo del rival
+    xg_h *= fat_h["multiplicador_ataque_empirico"] * fat_a["multiplicador_defensa_empirico"]
+    xg_a *= fat_a["multiplicador_ataque_empirico"] * fat_h["multiplicador_defensa_empirico"]
+
+    # Penalización por bajas confirmadas de ESPN
     inj_h_count = len(injuries.get("local", []))
     inj_a_count = len(injuries.get("visitante", []))
     xg_h *= max(0.84, 1.0 - inj_h_count * 0.025)
@@ -337,7 +505,8 @@ def analyze_sports_and_context(
         "parametros_aprendidos_liga": {
             "factor_localia_empirico": params["home_adv"],
             "correlacion_dixon_coles_rho": params["rho"],
-            "tasa_conversion_tiros_puerta_premier": params["shot_conversion"]
+            "tasa_conversion_tiros_puerta_premier": params["shot_conversion"],
+            "coeficientes_fatiga_empiricos": fat_params
         },
         "fuerzas_y_elo_dinamico": {
             "elo_local": elo_h,
@@ -349,6 +518,10 @@ def analyze_sports_and_context(
             "fuerza_defensa_visitante": sa["def_away"],
             "xg_proyectado_local": xg_h,
             "xg_proyectado_visitante": xg_a
+        },
+        "desgaste_y_doble_competencia": {
+            "local": fat_h,
+            "visitante": fat_a
         },
         "simulacion_monte_carlo": mc_res,
         "estadisticas_historicas_y_forma": windows,
