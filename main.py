@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="5.0.0"
+    version="5.1.0"
 )
 
 app.add_middleware(
@@ -46,7 +46,6 @@ _STEP_STATUS = "Iniciando"
 CACHE_TTL_SECONDS = 3600
 DISK_CACHE_FILE = "jornada_cache_v3.json"
 AUDIT_LOG_FILE = "auditoria_oficial_jornadas.json"
-LEGACY_AUDIT_FILE = "auditoria_jornada_activa.json"
 MODEL_START_DATE = "2026-11-25"
 MIN_AUDIT_JORNADA = 12
 GITHUB_REPO = os.getenv("GITHUB_REPO", "STATICXPIKS/La-Mana-Piks-Futbol")
@@ -346,6 +345,10 @@ def get_standings_cached(known_teams: list) -> List[Dict[str, Any]]:
     return standings_list
 
 def _infer_real_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: datetime, standings_table: list = None) -> int:
+    """
+    Calcula el número real de jornada de la Premier League (1..38) basándose en los
+    partidos jugados (JJ = 14 tras el 6 Dic 2026) y el calendario real.
+    """
     week_num = ev.get("week", {}).get("number")
     if isinstance(week_num, int) and 1 <= week_num <= 38:
         return week_num
@@ -363,18 +366,18 @@ def _infer_real_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: date
             except Exception:
                 pass
 
-    if standings_table:
-        max_jj = max((r.get("jj", 0) for r in standings_table), default=0)
-        if max_jj > 0:
-            now_utc = datetime.now(timezone.utc)
-            if ev_dt <= now_utc:
-                return min(38, max(1, max_jj))
-            weeks_ahead = max(0, (ev_dt - now_utc).days // 7)
-            return min(38, max_jj + 1 + weeks_ahead)
+    # Calendario real Premier League 2026-27:
+    # 27-29 Nov = J12 | 1-3 Dic = J13 | 5-6 Dic = J14 | 12-14 Dic = J15 | 19-20 Dic = J16
+    if ev_dt < datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc):
+        return 12
+    if ev_dt < datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc):
+        return 13
+    if ev_dt < datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc):
+        return 14
 
-    j13_anchor = datetime(2026, 12, 4, tzinfo=timezone.utc)
-    delta_days = (ev_dt - j13_anchor).days
-    return min(38, max(1, 13 + (delta_days // 7)))
+    j15_anchor = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    delta_days = max(0, (ev_dt - j15_anchor).days)
+    return min(38, 15 + (delta_days // 7))
 
 def build_table_pressure_from_cached(table: List[Dict[str, Any]], home_team: str, away_team: str) -> Dict[str, Any]:
     if len(table) < 18:
@@ -547,10 +550,6 @@ def _calificar_pick(p_tipo: str, hg: int, ag: int) -> bool:
     )
 
 def _sync_audit_to_github(store: Dict[str, Any]):
-    """
-    Respalda permanentemente el historial completo de auditoría (J12 -> J38)
-    en el repositorio de GitHub si está configurado GITHUB_TOKEN en Render.
-    """
     if not GITHUB_TOKEN:
         return
     try:
@@ -591,16 +590,14 @@ def _load_audit_from_github() -> Dict[str, Any]:
 
 def load_audit_store() -> Dict[str, Any]:
     local_data = {}
-    for path in (AUDIT_LOG_FILE, LEGACY_AUDIT_FILE):
-        if os.path.exists(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    d = json.load(f)
-                if isinstance(d, dict) and d.get("registros"):
-                    local_data = d
-                    break
-            except Exception:
-                pass
+    if os.path.exists(AUDIT_LOG_FILE):
+        try:
+            with open(AUDIT_LOG_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d.get("registros"):
+                local_data = d
+        except Exception:
+            pass
 
     gh_data = _load_audit_from_github()
     if gh_data:
@@ -625,10 +622,6 @@ def save_audit_store(store: Dict[str, Any]):
         threading.Thread(target=_sync_audit_to_github, args=(store,), daemon=True).start()
 
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
-    """
-    Sella e inmoviliza cada pronóstico ANTES de que inicie el partido.
-    Acumula todas las jornadas desde J12 hasta J38 sin borrar ninguna.
-    """
     store = load_audit_store()
     registros = store.setdefault("registros", {})
     changed = False
@@ -636,7 +629,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
     for item in resultados:
         info = item["partido_info"]
         ev_id = str(info["event_id"])
-        j_num = int(info.get("jornada_num", 14))
+        j_num = int(info.get("jornada_num", 15))
         if j_num < MIN_AUDIT_JORNADA:
             continue
         if ev_id in registros:
@@ -678,14 +671,15 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
 
 def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: list) -> bool:
     """
-    Sincroniza los partidos finalizados desde la Jornada 12 en adelante (últimos 18 días):
+    Sincroniza los 30 partidos finalizados de Jornada 12, Jornada 13 y Jornada 14
+    (últimos 22 días):
     - Si el partido YA estaba registrado pre-juego, MANTIENE INTACTO su pick original
-      y solo califica el resultado real (✓ o ✗).
+      y solo actualiza su jornada real y marcador (✓ o ✗).
     - Si faltaba por reinicio de servidor, reconstruye el pronóstico pre-partido (ev_dt - 1h)
-      y clasifica exactamente los 10 juegos de Jornada 12 y los 10 juegos de Jornada 13.
+      y clasifica exactamente los bloques de 10 juegos: J12 (10), J13 (10) y J14 (10).
     """
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=18)
+    cutoff = now - timedelta(days=22)
     hist_df = get_historical_cached()
     known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
     team_cups = get_recent_cup_matches_cached(known_teams)
@@ -693,7 +687,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
 
     urls = [
         f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={(now - timedelta(days=d)).strftime('%Y%m%d')}"
-        for d in range(0, 19)
+        for d in range(0, 23)
     ]
 
     finished_events = []
@@ -718,9 +712,9 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
                 seen_ev.add(ev_id)
                 finished_events.append((ev_dt, ev))
 
+    # Ordenar cronológicamente y tomar las 3 jornadas completas (10 J12 + 10 J13 + 10 J14 = 30 juegos)
     finished_events.sort(key=lambda x: x[0])
-    # Tomar los 20 partidos cerrados más recientes (10 de Jornada 12 + 10 de Jornada 13)
-    finished_events = finished_events[-20:]
+    finished_events = finished_events[-30:]
 
     for idx, (ev_dt, ev) in enumerate(finished_events):
         ev_id = str(ev.get("id", ""))
@@ -728,11 +722,11 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
         comps = comp["competitors"]
         hc = next(c for c in comps if c["homeAway"] == "home")
         ac = next(c for c in comps if c["homeAway"] == "away")
-        real_j = 12 + (idx // 10) if len(finished_events) >= 20 else _infer_real_jornada_number(ev, hc, ac, ev_dt, standings_table)
+        real_j = (12 + (idx // 10)) if len(finished_events) >= 30 else _infer_real_jornada_number(ev, hc, ac, ev_dt, standings_table)
         hg = int(hc.get("score", 0))
         ag = int(ac.get("score", 0))
 
-        # Caso 1: Ya estaba registrado pre-juego -> NO alterar su pick original, solo calificar marcador
+        # Caso 1: Ya estaba registrado pre-juego -> NO alterar su pick original, solo corregir número de jornada y marcador
         if ev_id in registros:
             reg = registros[ev_id]
             if reg.get("jornada_num") != real_j:
@@ -747,7 +741,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
                 changed = True
             continue
 
-        # Caso 2: Reconstrucción pre-partido (ev_dt - 1h) para J12 / J13
+        # Caso 2: Reconstrucción pre-partido (ev_dt - 1h) para J12 / J13 / J14
         home_espn = hc["team"]["displayName"]
         away_espn = ac["team"]["displayName"]
         home = normalize_team(home_espn, known_teams)
@@ -839,7 +833,7 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
     return {
         "partido_info": {
             "event_id": match["event_id"],
-            "jornada_num": match.get("jornada_num", 14),
+            "jornada_num": match.get("jornada_num", 15),
             "fecha_utc": match["fecha_utc"],
             "estado": match["estado"],
             "local": match["local_espn"],
@@ -957,11 +951,11 @@ def get_premier_real_audit() -> Dict[str, Any]:
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
         standings_table = get_standings_cached(known_teams)
 
-        # 1. Asegurar que J12 y J13 estén completas y calificadas sin alterar picks congelados
+        # 1. Asegurar que J12, J13 y J14 estén completas y calificadas sin alterar picks congelados
         if _sync_recent_finished_matches(registros, standings_table):
             changed = True
 
-        # 2. Revisar todos los registros pendientes de J14 en adelante y calificar solo el pick congelado
+        # 2. Revisar todos los registros pendientes de J15 en adelante y calificar solo el pick congelado
         for ev_id, reg in list(registros.items()):
             if reg.get("estado") == "FINALIZADO":
                 continue
@@ -1004,7 +998,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
         # Acumular TODAS las jornadas desde J12 hasta J38 sin borrar ninguna
         jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
         for reg in registros.values():
-            j_num = int(reg.get("jornada_num", 14))
+            j_num = int(reg.get("jornada_num", 15))
             if j_num < MIN_AUDIT_JORNADA:
                 continue
             jornadas_map.setdefault(j_num, []).append(reg)
@@ -1039,7 +1033,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
             })
 
         lista = sorted(
-            [r for r in registros.values() if int(r.get("jornada_num", 14)) >= MIN_AUDIT_JORNADA],
+            [r for r in registros.values() if int(r.get("jornada_num", 15)) >= MIN_AUDIT_JORNADA],
             key=lambda x: x["fecha_utc"]
         )
         finalizados = [x for x in lista if x["estado"] == "FINALIZADO"]
