@@ -224,7 +224,7 @@
     },
     "401879203": {
       "event_id": "401879203",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-19T12:30Z",
       "emitido_utc": "2026-12-07T18:09:57.279515+00:00",
       "pick_congelado": true,
@@ -246,7 +246,7 @@
     },
     "401878740": {
       "event_id": "401878740",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-19T15:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279526+00:00",
       "pick_congelado": true,
@@ -268,7 +268,7 @@
     },
     "401879201": {
       "event_id": "401879201",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-19T15:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279538+00:00",
       "pick_congelado": true,
@@ -290,7 +290,7 @@
     },
     "401879199": {
       "event_id": "401879199",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-19T15:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279547+00:00",
       "pick_congelado": true,
@@ -312,7 +312,7 @@
     },
     "401879200": {
       "event_id": "401879200",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-19T17:30Z",
       "emitido_utc": "2026-12-07T18:09:57.279558+00:00",
       "pick_congelado": true,
@@ -334,7 +334,7 @@
     },
     "401878739": {
       "event_id": "401878739",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-20T14:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279567+00:00",
       "pick_congelado": true,
@@ -356,7 +356,7 @@
     },
     "401879198": {
       "event_id": "401879198",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-20T14:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279577+00:00",
       "pick_congelado": true,
@@ -378,7 +378,7 @@
     },
     "401878738": {
       "event_id": "401878738",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-20T14:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279587+00:00",
       "pick_congelado": true,
@@ -400,7 +400,7 @@
     },
     "401879204": {
       "event_id": "401879204",
-      "jornada_num": 15,
+      "jornada_num": 16,
       "fecha_utc": "2026-12-20T16:30Z",
       "emitido_utc": "2026-12-07T18:09:57.279596+00:00",
       "pick_congelado": true,
@@ -1079,6 +1079,28 @@
       "marcador_real": "2–2",
       "acerto_pick": true,
       "acerto_1x2": false
+    },
+    "401879202": {
+      "event_id": "401879202",
+      "jornada_num": 16,
+      "fecha_utc": "2026-12-21T20:00Z",
+      "emitido_utc": "2026-12-07T18:45:15.020987+00:00",
+      "pick_congelado": true,
+      "local": "Chelsea",
+      "visitante": "Aston Villa",
+      "local_espn": "Chelsea",
+      "visitante_espn": "Aston Villa",
+      "pick_tipo": "BTTS_Y",
+      "pick_label": "Ambos Anotan · SÍ",
+      "prob_pick": 64.21,
+      "favorito_1x2": "1",
+      "xg_local": 1.664,
+      "xg_visita": 1.581,
+      "estado": "PENDIENTE",
+      "finalizado_utc": null,
+      "marcador_real": null,
+      "acerto_pick": null,
+      "acerto_1x2": null
     }
   }
 }
