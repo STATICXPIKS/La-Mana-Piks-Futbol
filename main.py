@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List
 import threading
 import traceback
+import base64
 import socket
 import os
 import json
@@ -22,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="4.4.0"
+    version="5.0.0"
 )
 
 app.add_middleware(
@@ -37,6 +38,7 @@ _CACHE: Dict[str, Any] = {}
 _TACTICAL_CACHE: Dict[str, Any] = {}
 _TRANSLATION_CACHE: Dict[str, str] = {}
 _COMPUTE_LOCK = threading.Lock()
+_AUDIT_SAVE_LOCK = threading.Lock()
 _IS_COMPUTING = False
 _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
@@ -46,6 +48,10 @@ DISK_CACHE_FILE = "jornada_cache_v3.json"
 AUDIT_LOG_FILE = "auditoria_oficial_jornadas.json"
 LEGACY_AUDIT_FILE = "auditoria_jornada_activa.json"
 MODEL_START_DATE = "2026-11-25"
+MIN_AUDIT_JORNADA = 12
+GITHUB_REPO = os.getenv("GITHUB_REPO", "STATICXPIKS/La-Mana-Piks-Futbol")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
+
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "application/json"
@@ -340,12 +346,6 @@ def get_standings_cached(known_teams: list) -> List[Dict[str, Any]]:
     return standings_list
 
 def _infer_real_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: datetime, standings_table: list = None) -> int:
-    """
-    Calcula el número real de jornada de la Premier League (1..38) basándose en:
-    1) El campo oficial week.number de ESPN si está disponible.
-    2) Los partidos jugados reales (JJ) del equipo en la tabla / récord.
-    3) El calendario real de la temporada 2026-27 (5-6 Dic = J13, 12-14 Dic = J14, etc.).
-    """
     week_num = ev.get("week", {}).get("number")
     if isinstance(week_num, int) and 1 <= week_num <= 38:
         return week_num
@@ -372,7 +372,6 @@ def _infer_real_jornada_number(ev: dict, home_c: dict, away_c: dict, ev_dt: date
             weeks_ahead = max(0, (ev_dt - now_utc).days // 7)
             return min(38, max_jj + 1 + weeks_ahead)
 
-    # Ancla real calendario Premier League 2026-27: Sáb 5 Dic 2026 = Jornada 13
     j13_anchor = datetime(2026, 12, 4, tzinfo=timezone.utc)
     delta_days = (ev_dt - j13_anchor).days
     return min(38, max(1, 13 + (delta_days // 7)))
@@ -547,35 +546,88 @@ def _calificar_pick(p_tipo: str, hg: int, ag: int) -> bool:
         (p_tipo == "BTTS_N" and (hg == 0 or ag == 0))
     )
 
-def load_audit_store() -> Dict[str, Any]:
-    if os.path.exists(AUDIT_LOG_FILE):
-        try:
-            with open(AUDIT_LOG_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    # Migrar registros previos si existen en el archivo anterior
-    if os.path.exists(LEGACY_AUDIT_FILE):
-        try:
-            with open(LEGACY_AUDIT_FILE, "r", encoding="utf-8") as f:
-                legacy = json.load(f)
-            save_audit_store(legacy)
-            return legacy
-        except Exception:
-            pass
-    return {"modelo_iniciado": MODEL_START_DATE, "registros": {}}
-
-def save_audit_store(store: Dict[str, Any]):
+def _sync_audit_to_github(store: Dict[str, Any]):
+    """
+    Respalda permanentemente el historial completo de auditoría (J12 -> J38)
+    en el repositorio de GitHub si está configurado GITHUB_TOKEN en Render.
+    """
+    if not GITHUB_TOKEN:
+        return
     try:
-        with open(AUDIT_LOG_FILE, "w", encoding="utf-8") as f:
-            json.dump(store, f, ensure_ascii=False, indent=2)
+        api_url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{AUDIT_LOG_FILE}"
+        gh_headers = {
+            "Authorization": f"token {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github.v3+json"
+        }
+        sha = None
+        get_r = requests.get(api_url, headers=gh_headers, timeout=5)
+        if get_r.status_code == 200:
+            sha = get_r.json().get("sha")
+
+        content_str = json.dumps(store, ensure_ascii=False, indent=2)
+        b64_content = base64.b64encode(content_str.encode("utf-8")).decode("utf-8")
+        payload = {
+            "message": f"Audit sync ({len(store.get('registros', {}))} partidos)",
+            "content": b64_content,
+            "branch": "main"
+        }
+        if sha:
+            payload["sha"] = sha
+        requests.put(api_url, headers=gh_headers, json=payload, timeout=6)
     except Exception:
         pass
 
+def _load_audit_from_github() -> Dict[str, Any]:
+    try:
+        raw_url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/{AUDIT_LOG_FILE}"
+        r = requests.get(raw_url, timeout=4, headers=HTTP_HEADERS)
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, dict) and data.get("registros"):
+                return data
+    except Exception:
+        pass
+    return {}
+
+def load_audit_store() -> Dict[str, Any]:
+    local_data = {}
+    for path in (AUDIT_LOG_FILE, LEGACY_AUDIT_FILE):
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict) and d.get("registros"):
+                    local_data = d
+                    break
+            except Exception:
+                pass
+
+    gh_data = _load_audit_from_github()
+    if gh_data:
+        merged = gh_data.setdefault("registros", {})
+        for k, v in local_data.get("registros", {}).items():
+            if k not in merged:
+                merged[k] = v
+        return gh_data
+
+    if local_data:
+        return local_data
+
+    return {"modelo_iniciado": MODEL_START_DATE, "temporada": "2026-2027", "registros": {}}
+
+def save_audit_store(store: Dict[str, Any]):
+    with _AUDIT_SAVE_LOCK:
+        try:
+            with open(AUDIT_LOG_FILE, "w", encoding="utf-8") as f:
+                json.dump(store, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        threading.Thread(target=_sync_audit_to_github, args=(store,), daemon=True).start()
+
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
     """
-    Sella e inmoviliza el pronóstico ANTES de que inicie cada partido.
-    Si el event_id ya existe en registros, NUNCA se sobrescribe ni se altera su pick.
+    Sella e inmoviliza cada pronóstico ANTES de que inicie el partido.
+    Acumula todas las jornadas desde J12 hasta J38 sin borrar ninguna.
     """
     store = load_audit_store()
     registros = store.setdefault("registros", {})
@@ -584,6 +636,9 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
     for item in resultados:
         info = item["partido_info"]
         ev_id = str(info["event_id"])
+        j_num = int(info.get("jornada_num", 14))
+        if j_num < MIN_AUDIT_JORNADA:
+            continue
         if ev_id in registros:
             continue
 
@@ -596,7 +651,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
 
         registros[ev_id] = {
             "event_id": ev_id,
-            "jornada_num": int(info.get("jornada_num", 14)),
+            "jornada_num": j_num,
             "fecha_utc": info["fecha_utc"],
             "emitido_utc": datetime.now(timezone.utc).isoformat(),
             "pick_congelado": True,
@@ -623,55 +678,61 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
 
 def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: list) -> bool:
     """
-    Sincroniza los partidos recién finalizados (últimos 6 días):
+    Sincroniza los partidos finalizados desde la Jornada 12 en adelante (últimos 18 días):
     - Si el partido YA estaba registrado pre-juego, MANTIENE INTACTO su pick original
-      y solo califica el resultado real (✓ o ✗) con su número de jornada real.
-    - Si no existía por reinicio de servidor, lo reconstruye con fecha previa al partido
-      y le asigna su número real de jornada (ej. Jornada 13).
+      y solo califica el resultado real (✓ o ✗).
+    - Si faltaba por reinicio de servidor, reconstruye el pronóstico pre-partido (ev_dt - 1h)
+      y clasifica exactamente los 10 juegos de Jornada 12 y los 10 juegos de Jornada 13.
     """
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=6)
+    cutoff = now - timedelta(days=18)
     hist_df = get_historical_cached()
     known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
     team_cups = get_recent_cup_matches_cached(known_teams)
     changed = False
 
+    urls = [
+        f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={(now - timedelta(days=d)).strftime('%Y%m%d')}"
+        for d in range(0, 19)
+    ]
+
     finished_events = []
     seen_ev = set()
-    for d in range(0, 7):
-        day_dt = now - timedelta(days=d)
-        day_str = day_dt.strftime("%Y%m%d")
-        events = _fetch_url_events(f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={day_str}")
-        for ev in events:
-            ev_id = str(ev.get("id", ""))
-            if not ev_id or ev_id in seen_ev:
-                continue
-            comp = ev.get("competitions", [{}])[0]
-            if comp.get("status", {}).get("type", {}).get("state") != "post":
-                continue
-            raw_date = ev.get("date", "")
-            try:
-                ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
-            except Exception:
-                continue
-            if ev_dt < cutoff:
-                continue
-            seen_ev.add(ev_id)
-            finished_events.append((ev_dt, ev))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(_fetch_url_events, u) for u in urls]
+        for fut in as_completed(futures):
+            for ev in fut.result():
+                ev_id = str(ev.get("id", ""))
+                if not ev_id or ev_id in seen_ev:
+                    continue
+                comp = ev.get("competitions", [{}])[0]
+                if comp.get("status", {}).get("type", {}).get("state") != "post":
+                    continue
+                raw_date = ev.get("date", "")
+                try:
+                    ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                except Exception:
+                    continue
+                if ev_dt < cutoff:
+                    continue
+                seen_ev.add(ev_id)
+                finished_events.append((ev_dt, ev))
 
     finished_events.sort(key=lambda x: x[0])
+    # Tomar los 20 partidos cerrados más recientes (10 de Jornada 12 + 10 de Jornada 13)
+    finished_events = finished_events[-20:]
 
-    for ev_dt, ev in finished_events:
+    for idx, (ev_dt, ev) in enumerate(finished_events):
         ev_id = str(ev.get("id", ""))
         comp = ev["competitions"][0]
         comps = comp["competitors"]
         hc = next(c for c in comps if c["homeAway"] == "home")
         ac = next(c for c in comps if c["homeAway"] == "away")
-        real_j = _infer_real_jornada_number(ev, hc, ac, ev_dt, standings_table)
+        real_j = 12 + (idx // 10) if len(finished_events) >= 20 else _infer_real_jornada_number(ev, hc, ac, ev_dt, standings_table)
         hg = int(hc.get("score", 0))
         ag = int(ac.get("score", 0))
 
-        # Caso 1: Ya estaba registrado antes del partido -> NO tocar su pick original, solo calificar marcador
+        # Caso 1: Ya estaba registrado pre-juego -> NO alterar su pick original, solo calificar marcador
         if ev_id in registros:
             reg = registros[ev_id]
             if reg.get("jornada_num") != real_j:
@@ -686,7 +747,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
                 changed = True
             continue
 
-        # Caso 2: Registro inicial por arranque limpio del servidor -> evaluar pre-partido (ev_dt - 1h)
+        # Caso 2: Reconstrucción pre-partido (ev_dt - 1h) para J12 / J13
         home_espn = hc["team"]["displayName"]
         away_espn = ac["team"]["displayName"]
         home = normalize_team(home_espn, known_teams)
@@ -862,6 +923,7 @@ def health_check():
         "proyecto": "La-Mana-Piks-Futbol",
         "liga": "Premier League (2026-2027)",
         "modelo_iniciado": MODEL_START_DATE,
+        "respaldo_github_activo": bool(GITHUB_TOKEN),
         "calculando": _IS_COMPUTING,
         "paso": _STEP_STATUS,
         "jornada_en_cache": len((cached or {}).get("partidos", [])),
@@ -895,11 +957,11 @@ def get_premier_real_audit() -> Dict[str, Any]:
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
         standings_table = get_standings_cached(known_teams)
 
-        # 1. Sincronizar resultados reales de los últimos días sin alterar picks ya congelados
+        # 1. Asegurar que J12 y J13 estén completas y calificadas sin alterar picks congelados
         if _sync_recent_finished_matches(registros, standings_table):
             changed = True
 
-        # 2. Revisar cada registro pendiente en ESPN y calificar solo el pick original congelado
+        # 2. Revisar todos los registros pendientes de J14 en adelante y calificar solo el pick congelado
         for ev_id, reg in list(registros.items()):
             if reg.get("estado") == "FINALIZADO":
                 continue
@@ -924,7 +986,6 @@ def get_premier_real_audit() -> Dict[str, Any]:
                                 hg = int(hc.get("score", 0))
                                 ag = int(ac.get("score", 0))
 
-                                # Evalúa exclusivamente el pick_tipo congelado pre-juego
                                 gano_pick = _calificar_pick(reg["pick_tipo"], hg, ag)
                                 gano_1x2 = (hg > ag) if reg["favorito_1x2"] == "1" else (ag > hg)
 
@@ -940,14 +1001,15 @@ def get_premier_real_audit() -> Dict[str, Any]:
         if changed:
             save_audit_store(store)
 
-        # Agrupar cada partido en su jornada real correspondiente (sin sobrescribir ni borrar historial)
+        # Acumular TODAS las jornadas desde J12 hasta J38 sin borrar ninguna
         jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
         for reg in registros.values():
             j_num = int(reg.get("jornada_num", 14))
+            if j_num < MIN_AUDIT_JORNADA:
+                continue
             jornadas_map.setdefault(j_num, []).append(reg)
 
         jornadas_ordenadas = []
-        # Ordenar de la jornada más reciente a la más antigua (ej. J14 arriba, J13 debajo, J12 debajo)
         for j_num in sorted(jornadas_map.keys(), reverse=True):
             items_j = sorted(jornadas_map[j_num], key=lambda x: x["fecha_utc"])
             fin_j = [x for x in items_j if x["estado"] == "FINALIZADO"]
@@ -976,13 +1038,18 @@ def get_premier_real_audit() -> Dict[str, Any]:
                 "partidos": items_j
             })
 
-        lista = sorted(registros.values(), key=lambda x: x["fecha_utc"])
+        lista = sorted(
+            [r for r in registros.values() if int(r.get("jornada_num", 14)) >= MIN_AUDIT_JORNADA],
+            key=lambda x: x["fecha_utc"]
+        )
         finalizados = [x for x in lista if x["estado"] == "FINALIZADO"]
         aciertos_pick = sum(1 for x in finalizados if x["acerto_pick"])
         aciertos_1x2 = sum(1 for x in finalizados if x["acerto_1x2"])
 
         return {
             "modelo_iniciado": MODEL_START_DATE,
+            "temporada": "2026-2027",
+            "jornada_inicial": MIN_AUDIT_JORNADA,
             "total_registrados": len(lista),
             "total_finalizados": len(finalizados),
             "aciertos_pick": aciertos_pick,
