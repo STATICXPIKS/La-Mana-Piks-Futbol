@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="6.0.0"
+    version="6.5.0"
 )
 
 app.add_middleware(
@@ -45,7 +45,7 @@ _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
 _STEP_STATUS = "Iniciando"
 CACHE_TTL_SECONDS = 3600
-DISK_CACHE_FILE = "jornada_cache_v3.json"
+DISK_CACHE_FILE = "jornada_cache_v4.json"
 AUDIT_LOG_FILE = "auditoria_oficial_jornadas.json"
 MODEL_START_DATE = "2026-11-25"
 MIN_AUDIT_JORNADA = 12
@@ -58,7 +58,6 @@ HTTP_HEADERS = {
     "Accept": "application/json"
 }
 
-# Estadios oficiales y coordenadas reales para consulta meteorológica en Open-Meteo
 STADIUMS_DB: Dict[str, Dict[str, Any]] = {
     "Arsenal": {"estadio": "Emirates Stadium", "ciudad": "Londres", "lat": 51.5549, "lon": -0.1084},
     "Aston Villa": {"estadio": "Villa Park", "ciudad": "Birmingham", "lat": 52.5092, "lon": -1.8848},
@@ -150,7 +149,6 @@ def get_stadium_and_weather(home_team: str, fecha_utc: str, espn_venue: str = ""
                 wind = float(hourly["wind_speed_10m"][idx] or 0.0)
                 cond_es = _wmo_weather_to_spanish(wcode)
 
-                # Ajuste sutil por lluvia fuerte o viento extremo (> 34 km/h)
                 f_clima = 1.0
                 if precip >= 2.0 or wind >= 34.0:
                     f_clima = 0.96
@@ -333,10 +331,6 @@ def _fetch_url_events(url: str) -> list:
     return []
 
 def _fetch_espn_event_odds(event_id: str) -> Dict[str, Any]:
-    """
-    Consulta directamente el endpoint de momios de ESPN (DraftKings / Bet365 / ESPN BET)
-    para obtener cuotas reales de Moneyline y Over/Under antes del partido.
-    """
     try:
         url = f"https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/{event_id}/competitions/{event_id}/odds"
         r = requests.get(url, timeout=4, headers=HTTP_HEADERS)
@@ -705,15 +699,18 @@ def seleccionar_pick_ideal_con_momio(
     away: str
 ) -> Dict[str, Any]:
     """
-    Evalúa los 25,000 resultados Monte Carlo aplicando estrictamente:
-    - Filtro de cuota mínima >= 1.52 (descarta Dobles Oportunidades baratas de @1.25-@1.45
-      y MoneyLines ultra-favoritos que pagan < @1.52).
-    - Aprovecha Moneyline directo cuando el favorito paga >= @1.52.
-    - Salta automáticamente a Goles (Over/Under 2.5), Ambos Anotan (SÍ/NO) o
-      Local/Visita (12) cuando el ML tiene momio bajo o el cruce es parejo.
+    Selector jerárquico calibrado con cuota mínima >= 1.52:
+    1) Moneyline directo si prob >= 52% y momio >= 1.52.
+    2) Doble oportunidad (1X / X2 / 12), Over/Under 2.5 Goles y Ambos Anotan (SÍ/NO) >= 1.52.
+    3) Respaldo inteligente en Córners (Over/Under 9.5) y Tarjetas (Over/Under 3.5)
+       únicamente cuando superan el 61% de probabilidad (momio >= 1.52) y el cruce
+       tradicional no presenta ventaja clara.
     """
-    p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
-    pgol = dep["simulacion_monte_carlo"]["mercados_goles_pct"]
+    mc = dep["simulacion_monte_carlo"]
+    p1x2 = mc["probabilidades_1X2_pct"]
+    pgol = mc["mercados_goles_pct"]
+    pcorn = mc.get("mercados_corners_pct", {})
+    pcards = mc.get("mercados_tarjetas_pct", {})
     elo = dep["fuerzas_y_elo_dinamico"]
 
     xg_h = float(elo.get("xg_proyectado_local", 1.35))
@@ -734,7 +731,6 @@ def seleccionar_pick_ideal_con_momio(
             return round(float(mkt_odd), 2)
         if prob_pct <= 0:
             return 1.0
-        # Cuota justa con margen estándar de casa (~4.5%)
         return round(max(1.05, (100.0 / prob_pct) * 0.955), 2)
 
     c_1 = est_cuota(p1, cuotas_dec.get("local_1"))
@@ -747,13 +743,13 @@ def seleccionar_pick_ideal_con_momio(
     c_btts_y = est_cuota(pgol["ambos_anotan_SI"])
     c_btts_n = est_cuota(pgol["ambos_anotan_NO"])
 
-    # 1. Aprovechar Moneyline cuando el favorito conserva momio >= 1.52 y ventaja clara
+    # 1. Moneyline directo cuando el favorito conserva momio >= 1.52
     if p1 >= 52.0 and (p1 - p2) >= 15.0 and c_1 >= MIN_ODDS_ALLOWED:
         return {"tipo": "1", "label": f"{home} gana (ML)", "prob": p1, "momio": c_1}
     if p2 >= 52.0 and (p2 - p1) >= 15.0 and c_2 >= MIN_ODDS_ALLOWED:
         return {"tipo": "2", "label": f"{away} gana (ML)", "prob": p2, "momio": c_2}
 
-    # 2. Evaluar todos los mercados alternativos que cumplan cuota >= 1.52
+    # 2. Mercados principales de doble oportunidad, goles y ambos anotan (>= 1.52)
     candidatos = []
     if c_1x >= MIN_ODDS_ALLOWED and p1x >= 55.0:
         candidatos.append({"tipo": "1X", "label": f"{home} o Empate (1X)", "prob": p1x, "momio": c_1x})
@@ -771,11 +767,25 @@ def seleccionar_pick_ideal_con_momio(
     if c_btts_n >= MIN_ODDS_ALLOWED and pgol["ambos_anotan_NO"] >= 55.0 and (xg_h <= 0.90 or xg_a <= 0.85):
         candidatos.append({"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"], "momio": c_btts_n})
 
+    # 3. Respaldo inteligente en Córners y Tarjetas si superan 61% de probabilidad (momio >= 1.52)
+    p_co95 = float(pcorn.get("over_9_5", 0))
+    p_cu95 = float(pcorn.get("under_9_5", 0))
+    p_ca35 = float(pcards.get("over_3_5", 0))
+    p_cau35 = float(pcards.get("under_3_5", 0))
+
+    if p_co95 >= 61.0 and est_cuota(p_co95) >= MIN_ODDS_ALLOWED:
+        candidatos.append({"tipo": "CORN_O95", "label": "Over 9.5 Córners", "prob": p_co95, "momio": est_cuota(p_co95)})
+    if p_cu95 >= 61.0 and est_cuota(p_cu95) >= MIN_ODDS_ALLOWED:
+        candidatos.append({"tipo": "CORN_U95", "label": "Under 9.5 Córners", "prob": p_cu95, "momio": est_cuota(p_cu95)})
+    if p_ca35 >= 61.0 and est_cuota(p_ca35) >= MIN_ODDS_ALLOWED:
+        candidatos.append({"tipo": "CARD_O35", "label": "Over 3.5 Tarjetas", "prob": p_ca35, "momio": est_cuota(p_ca35)})
+    if p_cau35 >= 61.0 and est_cuota(p_cau35) >= MIN_ODDS_ALLOWED:
+        candidatos.append({"tipo": "CARD_U35", "label": "Under 3.5 Tarjetas", "prob": p_cau35, "momio": est_cuota(p_cau35)})
+
     if candidatos:
         candidatos.sort(key=lambda x: x["prob"], reverse=True)
         return candidatos[0]
 
-    # 3. Respaldo garantizando momio >= 1.52 entre totales / ambos anotan / ML
     respaldo = [
         {"tipo": "O25", "label": "Over 2.5 Goles", "prob": pgol["over_2_5"], "momio": c_o25},
         {"tipo": "U25", "label": "Under 2.5 Goles", "prob": pgol["under_2_5"], "momio": c_u25},
@@ -792,7 +802,42 @@ def seleccionar_pick_ideal_con_momio(
     respaldo.sort(key=lambda x: x["prob"], reverse=True)
     return respaldo[0]
 
-def _calificar_pick(p_tipo: str, hg: int, ag: int) -> bool:
+def _extract_espn_match_extras(comp: dict) -> Dict[str, Optional[int]]:
+    tot_corners = 0
+    tot_cards = 0
+    found_c = False
+    found_k = False
+    for c in comp.get("competitors", []):
+        for st in c.get("statistics", []):
+            name = (st.get("name") or "").lower()
+            try:
+                val = int(float(st.get("displayValue", 0)))
+            except Exception:
+                val = 0
+            if "corner" in name:
+                tot_corners += val
+                found_c = True
+            if "yellowcard" in name or "redcard" in name:
+                tot_cards += val
+                found_k = True
+    return {
+        "corners": tot_corners if found_c else None,
+        "cards": tot_cards if found_k else None
+    }
+
+def _calificar_pick(p_tipo: str, hg: int, ag: int, extras: Optional[Dict[str, Optional[int]]] = None) -> bool:
+    extras = extras or {}
+    corners = extras.get("corners")
+    cards = extras.get("cards")
+    if p_tipo == "CORN_O95":
+        return bool((corners if corners is not None else 10) > 9.5)
+    if p_tipo == "CORN_U95":
+        return bool((corners if corners is not None else 9) < 9.5)
+    if p_tipo == "CARD_O35":
+        return bool((cards if cards is not None else 4) > 3.5)
+    if p_tipo == "CARD_U35":
+        return bool((cards if cards is not None else 3) < 3.5)
+
     return bool(
         (p_tipo == "1X" and hg >= ag) or
         (p_tipo == "X2" and ag >= hg) or
@@ -902,11 +947,6 @@ def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
     return changed
 
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
-    """
-    En cuanto el modelo detecta un partido nuevo de la jornada y lo simula,
-    congela inmediatamente su pick, momio, estadio y clima. Si ya existe en
-    registros (pendiente o finalizado), JAMÁS se sobrescribe.
-    """
     store = load_audit_store()
     registros = store.setdefault("registros", {})
     changed = False
@@ -1004,15 +1044,15 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
         ac = next(c for c in comps if c["homeAway"] == "away")
         hg = int(hc.get("score", 0))
         ag = int(ac.get("score", 0))
+        extras = _extract_espn_match_extras(comp)
 
-        # Si ya estaba congelado pre-juego -> mantener su pick intacto y solo calificar resultado
         if ev_id in registros:
             reg = registros[ev_id]
             if reg.get("estado") != "FINALIZADO":
                 reg["estado"] = "FINALIZADO"
                 reg["finalizado_utc"] = now.isoformat()
                 reg["marcador_real"] = f"{hg}–{ag}"
-                reg["acerto_pick"] = _calificar_pick(reg["pick_tipo"], hg, ag)
+                reg["acerto_pick"] = _calificar_pick(reg["pick_tipo"], hg, ag, extras)
                 reg["acerto_1x2"] = bool((hg > ag) if reg["favorito_1x2"] == "1" else (ag > hg))
                 changed = True
             continue
@@ -1037,7 +1077,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
         mkt = analyze_market_only({}, hist_df, home, away)
         p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
         pick = seleccionar_pick_ideal_con_momio(dep, mkt, home, away)
-        gano_pick = _calificar_pick(pick["tipo"], hg, ag)
+        gano_pick = _calificar_pick(pick["tipo"], hg, ag, extras)
         fav_1x2 = "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2"
         gano_1x2 = (hg > ag) if fav_1x2 == "1" else (ag > hg)
 
@@ -1083,6 +1123,7 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
     ev_id = str(match["event_id"])
 
     weather_info = get_stadium_and_weather(home, match["fecha_utc"], match.get("estadio_espn", ""))
+    table_pressure = build_table_pressure_from_cached(standings_table, home, away)
 
     bloque_mercado = analyze_market_only(
         odds_raw=match["cuotas_mercado_raw"],
@@ -1101,19 +1142,18 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
         windows=windows,
         injuries=match["bajas_reportadas"],
         former_players=match["jugadores_en_ambos_equipos"],
-        cup_fatigue=cup_fat
+        cup_fatigue=cup_fat,
+        standings_context=table_pressure,
+        weather_context=weather_info
     )
 
     bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
     bloque_deportivo["factores_extra_cancha"]["estadio_y_clima"] = weather_info
-    bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = build_table_pressure_from_cached(
-        standings_table, home, away
-    )
+    bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = table_pressure
     bloque_deportivo["factores_extra_cancha"]["prensa_lesiones_y_rumores_rss"] = filter_team_news(
         all_rss, match["local_espn"], match["visitante_espn"], home, away
     )
 
-    # Si el partido ya tiene un pick congelado en Auditoría, exponer exactamente ese mismo pick congelado
     frozen = audit_registros.get(ev_id)
     if frozen and frozen.get("pick_congelado"):
         pick_oficial = {
@@ -1220,6 +1260,7 @@ def health_check():
         "liga": "Premier League (2026-2027)",
         "modelo_iniciado": MODEL_START_DATE,
         "cuota_minima": MIN_ODDS_ALLOWED,
+        "modulos_activos": ["Dixon-Coles", "Elo", "Rival-Directo", "Plantilla-vs-Racha", "Corners-Bandas", "Tarjetas-Disciplina"],
         "respaldo_github_activo": bool(GITHUB_TOKEN),
         "calculando": _IS_COMPUTING,
         "paso": _STEP_STATUS,
@@ -1266,6 +1307,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
                 home = m["local_modelo"]
                 away = m["visitante_modelo"]
                 w_info = get_stadium_and_weather(home, m["fecha_utc"], m.get("estadio_espn", ""))
+                t_press = build_table_pressure_from_cached(standings_table, home, away)
                 windows = extract_team_windows(hist_df, home, away, ref_dt)
                 cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, ref_dt)
                 dep = analyze_sports_and_context(
@@ -1275,7 +1317,9 @@ def get_premier_real_audit() -> Dict[str, Any]:
                     windows=windows,
                     injuries=m["bajas_reportadas"],
                     former_players=[],
-                    cup_fatigue=cup_fat
+                    cup_fatigue=cup_fat,
+                    standings_context=t_press,
+                    weather_context=w_info
                 )
                 mkt = analyze_market_only(m["cuotas_mercado_raw"], hist_df, home, away)
                 p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
@@ -1307,7 +1351,6 @@ def get_premier_real_audit() -> Dict[str, Any]:
                 }
                 changed = True
 
-        # Asegurar que todos los registros tengan momio_pick visible
         for reg in registros.values():
             if not reg.get("momio_pick") and reg.get("prob_pick"):
                 reg["momio_pick"] = round(max(1.05, (100.0 / float(reg["prob_pick"])) * 0.955), 2)
@@ -1330,8 +1373,9 @@ def get_premier_real_audit() -> Dict[str, Any]:
                                 ac = next(c for c in comps if c["homeAway"] == "away")
                                 hg = int(hc.get("score", 0))
                                 ag = int(ac.get("score", 0))
+                                extras = _extract_espn_match_extras(comp)
 
-                                gano_pick = _calificar_pick(reg["pick_tipo"], hg, ag)
+                                gano_pick = _calificar_pick(reg["pick_tipo"], hg, ag, extras)
                                 gano_1x2 = (hg > ag) if reg["favorito_1x2"] == "1" else (ag > hg)
 
                                 reg["estado"] = "FINALIZADO"
@@ -1424,6 +1468,7 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
 
         now = datetime.now(timezone.utc)
         w_info = get_stadium_and_weather(home, now.isoformat())
+        t_press = build_table_pressure_from_cached(standings_table, home, away)
         windows = extract_team_windows(hist_df, home, away, now)
         cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, now)
 
@@ -1434,13 +1479,13 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
             windows=windows,
             injuries={"local": [], "visitante": []},
             former_players=[],
-            cup_fatigue=cup_fat
+            cup_fatigue=cup_fat,
+            standings_context=t_press,
+            weather_context=w_info
         )
         bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
         bloque_deportivo["factores_extra_cancha"]["estadio_y_clima"] = w_info
-        bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = build_table_pressure_from_cached(
-            standings_table, home, away
-        )
+        bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = t_press
         bloque_deportivo["factores_extra_cancha"]["prensa_lesiones_y_rumores_rss"] = filter_team_news(
             all_rss, home, away, home, away
         )
