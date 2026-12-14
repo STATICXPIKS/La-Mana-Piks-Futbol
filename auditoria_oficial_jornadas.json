@@ -194,15 +194,15 @@
       "favorito_1x2": "2",
       "xg_local": 1.08,
       "xg_visita": 1.552,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-14T05:57:52.170510+00:00",
+      "marcador_real": "2–1",
+      "acerto_pick": false,
+      "acerto_1x2": false
     },
     "401879205": {
       "event_id": "401879205",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-14T20:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279506+00:00",
       "pick_congelado": true,
@@ -224,7 +224,7 @@
     },
     "401879203": {
       "event_id": "401879203",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-19T12:30Z",
       "emitido_utc": "2026-12-07T18:09:57.279515+00:00",
       "pick_congelado": true,
@@ -246,7 +246,7 @@
     },
     "401878740": {
       "event_id": "401878740",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-19T15:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279526+00:00",
       "pick_congelado": true,
@@ -268,7 +268,7 @@
     },
     "401879201": {
       "event_id": "401879201",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-19T15:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279538+00:00",
       "pick_congelado": true,
@@ -290,7 +290,7 @@
     },
     "401879199": {
       "event_id": "401879199",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-19T15:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279547+00:00",
       "pick_congelado": true,
@@ -312,7 +312,7 @@
     },
     "401879200": {
       "event_id": "401879200",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-19T17:30Z",
       "emitido_utc": "2026-12-07T18:09:57.279558+00:00",
       "pick_congelado": true,
@@ -334,7 +334,7 @@
     },
     "401878739": {
       "event_id": "401878739",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-20T14:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279567+00:00",
       "pick_congelado": true,
@@ -356,7 +356,7 @@
     },
     "401879198": {
       "event_id": "401879198",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-20T14:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279577+00:00",
       "pick_congelado": true,
@@ -378,7 +378,7 @@
     },
     "401878738": {
       "event_id": "401878738",
-      "jornada_num": 17,
+      "jornada_num": 18,
       "fecha_utc": "2026-12-20T14:00Z",
       "emitido_utc": "2026-12-07T18:09:57.279587+00:00",
       "pick_congelado": true,
@@ -1082,7 +1082,7 @@
     },
     "401879202": {
       "event_id": "401879202",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-21T20:00Z",
       "emitido_utc": "2026-12-07T18:45:15.020987+00:00",
       "pick_congelado": true,
@@ -1104,7 +1104,7 @@
     },
     "401878737": {
       "event_id": "401878737",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T12:30Z",
       "emitido_utc": "2026-12-12T17:59:48.155213+00:00",
       "pick_congelado": true,
@@ -1126,7 +1126,7 @@
     },
     "401879197": {
       "event_id": "401879197",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T15:00Z",
       "emitido_utc": "2026-12-12T17:59:48.155238+00:00",
       "pick_congelado": true,
@@ -1148,7 +1148,7 @@
     },
     "401878734": {
       "event_id": "401878734",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T15:00Z",
       "emitido_utc": "2026-12-12T17:59:48.155248+00:00",
       "pick_congelado": true,
@@ -1170,7 +1170,7 @@
     },
     "401879196": {
       "event_id": "401879196",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T15:00Z",
       "emitido_utc": "2026-12-12T17:59:48.155258+00:00",
       "pick_congelado": true,
@@ -1192,7 +1192,7 @@
     },
     "401878731": {
       "event_id": "401878731",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T15:00Z",
       "emitido_utc": "2026-12-12T17:59:48.155264+00:00",
       "pick_congelado": true,
@@ -1214,7 +1214,7 @@
     },
     "401878733": {
       "event_id": "401878733",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T17:30Z",
       "emitido_utc": "2026-12-12T17:59:48.155273+00:00",
       "pick_congelado": true,
@@ -1236,7 +1236,7 @@
     },
     "401878732": {
       "event_id": "401878732",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-26T20:00Z",
       "emitido_utc": "2026-12-12T17:59:48.155279+00:00",
       "pick_congelado": true,
@@ -1258,7 +1258,7 @@
     },
     "401878736": {
       "event_id": "401878736",
-      "jornada_num": 18,
+      "jornada_num": 19,
       "fecha_utc": "2026-12-27T14:00Z",
       "emitido_utc": "2026-12-13T17:41:22.683971+00:00",
       "pick_congelado": true,
@@ -1302,7 +1302,7 @@
     },
     "401878735": {
       "event_id": "401878735",
-      "jornada_num": 19,
+      "jornada_num": 20,
       "fecha_utc": "2026-12-27T19:00Z",
       "emitido_utc": "2026-12-13T17:41:22.684023+00:00",
       "pick_congelado": true,
