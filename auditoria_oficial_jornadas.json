@@ -22,7 +22,8 @@
       "finalizado_utc": "2026-12-12T18:02:30.229785+00:00",
       "marcador_real": "0–2",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.7
     },
     "401878744": {
       "event_id": "401878744",
@@ -44,7 +45,8 @@
       "finalizado_utc": "2026-12-12T18:02:30.229785+00:00",
       "marcador_real": "0–3",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.55
     },
     "401878743": {
       "event_id": "401878743",
@@ -66,7 +68,8 @@
       "finalizado_utc": "2026-12-12T18:02:30.229785+00:00",
       "marcador_real": "0–0",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.71
     },
     "401878742": {
       "event_id": "401878742",
@@ -88,7 +91,8 @@
       "finalizado_utc": "2026-12-13T19:44:19.115184+00:00",
       "marcador_real": "3–3",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.49
     },
     "401878746": {
       "event_id": "401878746",
@@ -110,7 +114,8 @@
       "finalizado_utc": "2026-12-13T19:44:19.115184+00:00",
       "marcador_real": "4–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.52
     },
     "401878745": {
       "event_id": "401878745",
@@ -132,7 +137,8 @@
       "finalizado_utc": "2026-12-13T19:44:19.115184+00:00",
       "marcador_real": "2–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.63
     },
     "401878741": {
       "event_id": "401878741",
@@ -154,7 +160,8 @@
       "finalizado_utc": "2026-12-13T19:44:19.115184+00:00",
       "marcador_real": "2–2",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.57
     },
     "401879208": {
       "event_id": "401879208",
@@ -176,7 +183,8 @@
       "finalizado_utc": "2026-12-13T19:44:19.115184+00:00",
       "marcador_real": "0–6",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.68
     },
     "401879207": {
       "event_id": "401879207",
@@ -198,7 +206,8 @@
       "finalizado_utc": "2026-12-14T05:58:03.448422+00:00",
       "marcador_real": "2–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.3
     },
     "401879205": {
       "event_id": "401879205",
@@ -220,7 +229,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.68
     },
     "401879203": {
       "event_id": "401879203",
@@ -242,7 +252,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.61
     },
     "401878740": {
       "event_id": "401878740",
@@ -264,7 +275,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.68
     },
     "401879201": {
       "event_id": "401879201",
@@ -286,7 +298,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.3
     },
     "401879199": {
       "event_id": "401879199",
@@ -308,7 +321,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.53
     },
     "401879200": {
       "event_id": "401879200",
@@ -330,7 +344,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.74
     },
     "401878739": {
       "event_id": "401878739",
@@ -352,7 +367,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.57
     },
     "401879198": {
       "event_id": "401879198",
@@ -374,7 +390,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.37
     },
     "401878738": {
       "event_id": "401878738",
@@ -396,7 +413,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.42
     },
     "401879204": {
       "event_id": "401879204",
@@ -418,7 +436,8 @@
       "finalizado_utc": null,
       "marcador_real": null,
       "acerto_pick": null,
-      "acerto_1x2": null
+      "acerto_1x2": null,
+      "momio_pick": 1.41
     },
     "401879221": {
       "event_id": "401879221",
@@ -440,7 +459,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–0",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.73
     },
     "401879222": {
       "event_id": "401879222",
@@ -462,7 +482,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.61
     },
     "401879220": {
       "event_id": "401879220",
@@ -484,7 +505,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "1–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.41
     },
     "401879219": {
       "event_id": "401879219",
@@ -506,7 +528,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.35
     },
     "401879218": {
       "event_id": "401879218",
@@ -528,7 +551,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–0",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.37
     },
     "401879223": {
       "event_id": "401879223",
@@ -550,7 +574,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "0–0",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.37
     },
     "401878751": {
       "event_id": "401878751",
@@ -572,7 +597,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.86
     },
     "401878750": {
       "event_id": "401878750",
@@ -594,7 +620,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "1–1",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.62
     },
     "401879217": {
       "event_id": "401879217",
@@ -616,7 +643,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.46
     },
     "401878749": {
       "event_id": "401878749",
@@ -638,7 +666,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "1–1",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.71
     },
     "401879213": {
       "event_id": "401879213",
@@ -660,7 +689,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "3–0",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.23
     },
     "401879216": {
       "event_id": "401879216",
@@ -682,7 +712,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "0–2",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.89
     },
     "401879215": {
       "event_id": "401879215",
@@ -704,7 +735,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "3–3",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.64
     },
     "401879211": {
       "event_id": "401879211",
@@ -726,7 +758,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–1",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.88
     },
     "401879210": {
       "event_id": "401879210",
@@ -748,7 +781,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "3–1",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.2
     },
     "401878747": {
       "event_id": "401878747",
@@ -770,7 +804,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "0–0",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.64
     },
     "401879214": {
       "event_id": "401879214",
@@ -792,7 +827,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "1–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.38
     },
     "401879212": {
       "event_id": "401879212",
@@ -814,7 +850,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "2–2",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.58
     },
     "401878748": {
       "event_id": "401878748",
@@ -836,7 +873,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "0–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.62
     },
     "401879209": {
       "event_id": "401879209",
@@ -858,7 +896,8 @@
       "finalizado_utc": "2026-12-07T18:10:08.436758+00:00",
       "marcador_real": "1–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.41
     },
     "401879225": {
       "event_id": "401879225",
@@ -880,7 +919,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "3–2",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.77
     },
     "401879227": {
       "event_id": "401879227",
@@ -902,7 +942,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "3–0",
       "acerto_pick": false,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.76
     },
     "401879226": {
       "event_id": "401879226",
@@ -924,7 +965,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "0–4",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.34
     },
     "401878752": {
       "event_id": "401878752",
@@ -946,7 +988,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "2–2",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.3
     },
     "401879229": {
       "event_id": "401879229",
@@ -968,7 +1011,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "1–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.72
     },
     "401879231": {
       "event_id": "401879231",
@@ -990,7 +1034,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "0–1",
       "acerto_pick": false,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.72
     },
     "401879230": {
       "event_id": "401879230",
@@ -1012,7 +1057,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "2–3",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.67
     },
     "401879228": {
       "event_id": "401879228",
@@ -1034,7 +1080,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "1–2",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.77
     },
     "401879224": {
       "event_id": "401879224",
@@ -1056,7 +1103,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "0–2",
       "acerto_pick": true,
-      "acerto_1x2": true
+      "acerto_1x2": true,
+      "momio_pick": 1.41
     },
     "401878753": {
       "event_id": "401878753",
@@ -1078,7 +1126,8 @@
       "finalizado_utc": "2026-12-07T18:15:40.142662+00:00",
       "marcador_real": "2–2",
       "acerto_pick": true,
-      "acerto_1x2": false
+      "acerto_1x2": false,
+      "momio_pick": 1.39
     }
   }
 }
