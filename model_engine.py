@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 from typing import Dict, Any, List, Optional
 
-# Índice relativo de jerarquía financiera de plantilla (M€ estimados Premier League)
 SQUAD_VALUE_INDEX: Dict[str, float] = {
     "Man City": 1280.0,
     "Arsenal": 1160.0,
@@ -26,7 +25,6 @@ SQUAD_VALUE_INDEX: Dict[str, float] = {
     "Coventry": 135.0,
 }
 
-# Clásicos y rivalidades de alta fricción disciplinaria
 DERBY_PAIRS = {
     frozenset({"Arsenal", "Tottenham"}),
     frozenset({"Arsenal", "Chelsea"}),
@@ -50,11 +48,11 @@ def _american_to_decimal(odd_val: Any) -> Optional[float]:
     if v == 0:
         return None
     if 1.01 <= v <= 60.0:
-        return round(v, 3)
+        return round(v, 2)
     if v >= 100.0:
-        return round((v / 100.0) + 1.0, 3)
+        return round((v / 100.0) + 1.0, 2)
     if v <= -100.0:
-        return round((100.0 / abs(v)) + 1.0, 3)
+        return round((100.0 / abs(v)) + 1.0, 2)
     return None
 
 
@@ -64,24 +62,20 @@ def analyze_market_only(
     home_team: str,
     away_team: str
 ) -> Dict[str, Any]:
+    """
+    Lee únicamente cuotas reales en vivo publicadas para el partido actual.
+    Si el mercado aún no abre cuotas para este encuentro, devuelve None
+    en lugar de mezclar cuotas viejas de temporadas pasadas.
+    """
     d1 = _american_to_decimal((odds_raw or {}).get("home_moneyline"))
     dx = _american_to_decimal((odds_raw or {}).get("draw_moneyline"))
     d2 = _american_to_decimal((odds_raw or {}).get("away_moneyline"))
 
-    if not (d1 and dx and d2):
-        h2h = historical_df[
-            (historical_df["HomeTeam"] == home_team) &
-            (historical_df["AwayTeam"] == away_team)
-        ].tail(3)
-        if not h2h.empty:
-            last = h2h.iloc[-1]
-            d1 = d1 or _american_to_decimal(last.get("AvgH") or last.get("B365H"))
-            dx = dx or _american_to_decimal(last.get("AvgD") or last.get("B365D"))
-            d2 = d2 or _american_to_decimal(last.get("AvgA") or last.get("B365A"))
-
+    tiene_cuotas_vivas = bool(d1 and dx and d2)
     probs_imp = {"local_1": 0.0, "empate_X": 0.0, "visita_2": 0.0}
     vig_pct = 0.0
-    if d1 and dx and d2:
+
+    if tiene_cuotas_vivas:
         inv1, invx, inv2 = 1.0 / d1, 1.0 / dx, 1.0 / d2
         s = inv1 + invx + inv2
         vig_pct = round((s - 1.0) * 100.0, 2)
@@ -92,12 +86,13 @@ def analyze_market_only(
         }
 
     return {
-        "fuente_cuotas": (odds_raw or {}).get("proveedor", "Histórico / Estimado"),
+        "tiene_cuotas_en_vivo": tiene_cuotas_vivas,
+        "fuente_cuotas": (odds_raw or {}).get("proveedor", "ESPN Odds") if tiene_cuotas_vivas else "Pendiente apertura de mercado",
         "over_under_linea_mercado": (odds_raw or {}).get("over_under_linea") or 2.5,
         "cuotas_decimales": {
-            "local_1": d1,
-            "empate_X": dx,
-            "visita_2": d2,
+            "local_1": d1 if tiene_cuotas_vivas else None,
+            "empate_X": dx if tiene_cuotas_vivas else None,
+            "visita_2": d2 if tiene_cuotas_vivas else None,
         },
         "probabilidades_implicitas_sin_vig_pct": probs_imp,
         "margen_casa_vig_pct": vig_pct,
@@ -153,7 +148,6 @@ def analyze_sports_and_context(
     w_loc = windows["local"]
     w_vis = windows["visitante"]
 
-    # 1. Fuerzas ofensivas y defensivas ponderadas (60% sede específica + 40% forma reciente 6)
     att_h_raw = (0.60 * w_loc["como_local"]["gf_prom"] + 0.40 * w_loc["reciente_6"]["gf_prom"]) / max(avg_home_goals, 0.9)
     def_h_raw = (0.60 * w_loc["como_local"]["gc_prom"] + 0.40 * w_loc["reciente_6"]["gc_prom"]) / max(avg_away_goals, 0.8)
 
@@ -166,7 +160,6 @@ def analyze_sports_and_context(
     xg_h = avg_home_goals * att_h_raw * def_a_raw * (1.0 + elo_factor)
     xg_a = avg_away_goals * att_a_raw * def_h_raw * (1.0 - elo_factor * 0.85)
 
-    # 2. Fatiga por descanso y Copas/UEFA
     cup_fatigue = cup_fatigue or {}
     c_loc = cup_fatigue.get("local")
     c_vis = cup_fatigue.get("visitante")
@@ -182,19 +175,16 @@ def analyze_sports_and_context(
     etiqueta_h = f"{dias_h}d ({c_loc['torneo']})" if c_loc else f"{dias_h}d (Premier League)"
     etiqueta_a = f"{dias_a}d ({c_vis['torneo']})" if c_vis else f"{dias_a}d (Premier League)"
 
-    # 3. Penalización por bajas / suspensiones reportadas
     inj_h = injuries.get("local", [])
     inj_a = injuries.get("visitante", [])
     xg_h *= max(0.86, 1.0 - 0.025 * len(inj_h))
     xg_a *= max(0.86, 1.0 - 0.025 * len(inj_a))
 
-    # 4. Ajuste por Clima extremo (lluvia fuerte / viento > 26 km/h)
     if weather_context and weather_context.get("factor_xg_clima"):
         f_clima = float(weather_context["factor_xg_clima"])
         xg_h *= f_clima
         xg_a *= f_clima
 
-    # 5. MÓDULO NUEVO A: Ajuste calibrado por Rival Directo en Tabla (<= 2 puestos o <= 3 pts)
     es_rival_directo = False
     nota_rival_directo = "Sin paridad crítica en tabla"
     if standings_context and isinstance(standings_context.get("local"), dict):
@@ -205,13 +195,11 @@ def analyze_sports_and_context(
         if isinstance(pos_h, int) and isinstance(pos_a, int) and isinstance(pts_h, int) and isinstance(pts_a, int):
             if abs(pos_h - pos_a) <= 2 or abs(pts_h - pts_a) <= 3:
                 es_rival_directo = True
-                # Comprimir 15% la brecha de xG manteniendo la ventaja natural de localía
                 xg_mid = (xg_h + xg_a) / 2.0
                 xg_h = xg_h - 0.15 * (xg_h - xg_mid)
                 xg_a = xg_a - 0.15 * (xg_a - xg_mid)
                 nota_rival_directo = f"Duelo directo (#{pos_h} vs #{pos_a}, dif {abs(pts_h - pts_a)} pts) · brecha xG comprimida 15%"
 
-    # 6. MÓDULO NUEVO B: Valor de Plantilla vs. Buena Racha (impulso calibrado hasta +5.5%)
     val_h = SQUAD_VALUE_INDEX.get(home_team, 400.0)
     val_a = SQUAD_VALUE_INDEX.get(away_team, 400.0)
     ppg6_h = w_loc["reciente_6"]["puntos_por_partido"]
@@ -230,13 +218,11 @@ def analyze_sports_and_context(
     xg_h = float(np.clip(xg_h, 0.45, 3.35))
     xg_a = float(np.clip(xg_a, 0.35, 3.05))
 
-    # 7. Simulación Monte Carlo (25,000 iteraciones) con corrección Dixon-Coles
     rng = np.random.default_rng(seed=abs(hash(f"{home_team}_{away_team}")) % (2**31))
     n_sims = 25000
     sim_h = rng.poisson(xg_h, size=n_sims)
     sim_a = rng.poisson(xg_a, size=n_sims)
 
-    # Ajuste sutil Dixon-Coles para marcadores bajos (0-0, 1-0, 0-1, 1-1)
     rho = -0.055
     u_dc = rng.random(size=n_sims)
     mask_00 = (sim_h == 0) & (sim_a == 0) & (u_dc < abs(rho) * 0.5)
@@ -258,7 +244,6 @@ def analyze_sports_and_context(
     goleada_h = round(float(np.mean(sim_h >= 3)) * 100.0, 2)
     goleada_a = round(float(np.mean(sim_a >= 3)) * 100.0, 2)
 
-    # Top 8 marcadores exactos
     pairs, counts = np.unique(np.column_stack((sim_h, sim_a)), axis=0, return_counts=True)
     order_idx = np.argsort(-counts)[:8]
     top_scores = [
@@ -269,7 +254,6 @@ def analyze_sports_and_context(
         for i in order_idx
     ]
 
-    # 8. MÓDULO NUEVO C: Simulación Empírica de Córners (ataque por bandas vs centro)
     c_fav_h = 0.60 * w_loc["como_local"]["corners_favor"] + 0.40 * w_loc["reciente_6"]["corners_favor"]
     c_con_a = 0.60 * w_vis["como_visitante"]["corners_contra"] + 0.40 * w_vis["reciente_6"]["corners_contra"]
 
@@ -279,7 +263,6 @@ def analyze_sports_and_context(
     ratio_bandas_h = w_loc["reciente_12"]["ratio_juego_bandas"]
     ratio_bandas_a = w_vis["reciente_12"]["ratio_juego_bandas"]
 
-    # Bono por amplitud ofensiva si ambos generan alto volumen por banda (>= 0.44 córners/tiro)
     mult_bandas_h = 1.05 if ratio_bandas_h >= 0.45 else (0.95 if ratio_bandas_h <= 0.34 else 1.0)
     mult_bandas_a = 1.05 if ratio_bandas_a >= 0.45 else (0.95 if ratio_bandas_a <= 0.34 else 1.0)
 
@@ -305,7 +288,6 @@ def analyze_sports_and_context(
         else "Ataque interior / elaboración central (córners moderados)"
     )
 
-    # 9. MÓDULO NUEVO D: Simulación Empírica de Tarjetas (agresividad + derbi + presión tabla)
     y_h = 0.55 * w_loc["reciente_6"]["amarillas_favor"] + 0.45 * w_loc["reciente_12"]["amarillas_favor"]
     y_a = 0.55 * w_vis["reciente_6"]["amarillas_favor"] + 0.45 * w_vis["reciente_12"]["amarillas_favor"]
     prov_h = w_loc["reciente_12"]["tarjetas_provocadas"]
