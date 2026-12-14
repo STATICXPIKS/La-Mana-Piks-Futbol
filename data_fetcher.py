@@ -5,9 +5,9 @@ from typing import Dict, Any, List
 import io
 import requests
 
-HISTORICAL_URLS = [
-    "https://www.football-data.co.uk/mmz4281/2526/E0.csv",
-    "https://www.football-data.co.uk/mmz4281/2627/E0.csv",
+HISTORICAL_SOURCES = [
+    ("2025-2026", "https://www.football-data.co.uk/mmz4281/2526/E0.csv"),
+    ("2026-2027", "https://www.football-data.co.uk/mmz4281/2627/E0.csv"),
 ]
 
 TEAM_ALIASES = {
@@ -86,7 +86,7 @@ def load_historical_data() -> pd.DataFrame:
         "MaxH", "MaxD", "MaxA"
     ]
 
-    for url in HISTORICAL_URLS:
+    for season_label, url in HISTORICAL_SOURCES:
         try:
             resp = requests.get(url, timeout=8)
             if resp.status_code != 200 or not resp.text:
@@ -95,6 +95,7 @@ def load_historical_data() -> pd.DataFrame:
             if "HomeTeam" not in df_part.columns or "AwayTeam" not in df_part.columns:
                 continue
             df_part = df_part.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).copy()
+            df_part["Season"] = season_label
             df_part["DateParsed"] = pd.to_datetime(df_part["Date"], dayfirst=True, errors="coerce", utc=True)
             df_part = df_part.dropna(subset=["DateParsed"])
 
@@ -104,7 +105,6 @@ def load_historical_data() -> pd.DataFrame:
                 else:
                     df_part[col] = np.nan
 
-            # Rellenar estadísticas de partido faltantes con promedios neutros de Premier League
             fill_defaults = {
                 "HS": 13.0, "AS": 11.0,
                 "HST": 4.5, "AST": 3.8,
