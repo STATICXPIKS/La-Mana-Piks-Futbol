@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="5.3.0"
+    version="5.4.0"
 )
 
 app.add_middleware(
@@ -66,26 +66,43 @@ def set_cached(key: str, data: Any):
     _CACHE[key] = {"ts": time.time(), "data": data}
 
 def _translate_to_spanish(text: str) -> str:
-    if not text:
+    clean = (text or "").strip()
+    if not clean:
         return ""
-    if text in _TRANSLATION_CACHE:
-        return _TRANSLATION_CACHE[text]
+    if clean in _TRANSLATION_CACHE:
+        return _TRANSLATION_CACHE[clean]
+    # Intentar con MyMemory y Google Translate como respaldo
     try:
         resp = requests.get(
             "https://translate.googleapis.com/translate_a/single",
-            params={"client": "gtx", "sl": "en", "tl": "es", "dt": "t", "q": text},
-            timeout=3,
+            params={"client": "gtx", "sl": "en", "tl": "es", "dt": "t", "q": clean},
+            timeout=4,
             headers=HTTP_HEADERS
         )
         if resp.status_code == 200:
             data = resp.json()
             translated = "".join(part[0] for part in data[0] if part and part[0])
-            if translated:
-                _TRANSLATION_CACHE[text] = translated
+            if translated and translated.lower() != clean.lower():
+                _TRANSLATION_CACHE[clean] = translated
                 return translated
     except Exception:
         pass
-    return text
+
+    try:
+        r2 = requests.get(
+            "https://api.mymemory.translated.net/get",
+            params={"q": clean[:450], "langpair": "en|es"},
+            timeout=4,
+            headers=HTTP_HEADERS
+        )
+        if r2.status_code == 200:
+            t2 = r2.json().get("responseData", {}).get("translatedText", "")
+            if t2 and "MYMEMORY WARNING" not in t2.upper():
+                _TRANSLATION_CACHE[clean] = t2
+                return t2
+    except Exception:
+        pass
+    return clean
 
 def load_disk_jornada_cache():
     if os.path.exists(DISK_CACHE_FILE):
@@ -115,57 +132,80 @@ def get_historical_cached():
     return df
 
 def get_rss_feed_cached() -> List[Dict[str, Any]]:
-    cached = get_cached("rss_news_es")
+    cached = get_cached("rss_news_es_v2")
     if cached is not None:
         return cached
 
-    rss_sources = [
-        ("ESPN Deportes", "https://www.espn.com.mx/espn/rss/futbol/liga-premier-inglaterra/news", False),
-        ("AS Premier", "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/subsection/internacional/inglaterra/", False),
-        ("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", True),
-        ("Sky Sports", "https://www.skysports.com/rss/11095", True)
-    ]
+    noticias: List[Dict[str, Any]] = []
     alert_terms = [
-        "injury", "injured", "fitness", "doubt", "ruled out", "hamstring", "illness",
-        "sacked", "manager", "boss", "pressure", "return", "training", "ban", "suspended",
-        "blow", "boost", "contract", "dispute", "rumour", "weather", "postponed",
         "lesión", "lesionado", "baja", "duda", "descartado", "sanción", "suspendido",
-        "técnico", "entrenador", "despedido", "contrato", "regresa", "alarma", "alerta"
+        "expulsado", "roja", "amarillas", "técnico", "entrenador", "despedido", "alarma",
+        "injury", "injured", "doubt", "ruled out", "suspended", "ban", "red card", "sacked"
     ]
-    noticias = []
-    for source_name, url, needs_translation in rss_sources:
+
+    # 1. API oficial de noticias de ESPN Premier League en Español
+    espn_es_urls = [
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/news?lang=es&region=mx&limit=20",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/news?lang=es&region=mx&limit=10"
+    ]
+    for api_u in espn_es_urls:
         try:
-            r = requests.get(url, timeout=4, headers=HTTP_HEADERS)
-            if r.status_code != 200:
-                continue
-            root = ET.fromstring(r.content)
-            limit_items = 12 if needs_translation else 15
-            for item in root.findall(".//item")[:limit_items]:
-                title_raw = (item.findtext("title") or "").strip()
-                desc_raw = (item.findtext("description") or "").strip()
-                pub = (item.findtext("pubDate") or "").strip()
-                if not title_raw:
-                    continue
-                txt = f"{title_raw} {desc_raw}".lower()
-                is_alert = any(t in txt for t in alert_terms)
-
-                title_es = _translate_to_spanish(title_raw) if needs_translation else title_raw
-                desc_es = _translate_to_spanish(desc_raw[:160]) if (needs_translation and desc_raw) else desc_raw[:180]
-
-                noticias.append({
-                    "fuente": source_name,
-                    "titular": title_es,
-                    "titular_en": title_raw,
-                    "resumen": desc_es + ("..." if len(desc_raw) > 180 else ""),
-                    "fecha": pub,
-                    "tipo": "ALERTA / BAJA / DT" if is_alert else "NOTICIA LIGA",
-                    "critica": is_alert
-                })
+            r = requests.get(api_u, timeout=5, headers=HTTP_HEADERS)
+            if r.status_code == 200:
+                articles = r.json().get("articles", [])
+                for art in articles:
+                    titular = (art.get("headline") or "").strip()
+                    resumen = (art.get("description") or "").strip()
+                    pub = (art.get("published") or "")[:16].replace("T", " ")
+                    if not titular:
+                        continue
+                    txt = f"{titular} {resumen}".lower()
+                    is_alert = any(t in txt for t in alert_terms)
+                    noticias.append({
+                        "fuente": "ESPN Deportes",
+                        "titular": titular,
+                        "titular_en": titular,
+                        "resumen": resumen[:210] + ("..." if len(resumen) > 210 else ""),
+                        "fecha": pub,
+                        "tipo": "ALERTA / BAJA / DT" if is_alert else "NOTICIA LIGA",
+                        "critica": is_alert
+                    })
         except Exception:
             continue
 
+    # 2. Complementar con noticias de Premier League traducidas al español si hay pocas
+    if len(noticias) < 10:
+        try:
+            r_en = requests.get(
+                "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/news?limit=12",
+                timeout=5,
+                headers=HTTP_HEADERS
+            )
+            if r_en.status_code == 200:
+                for art in r_en.json().get("articles", [])[:12]:
+                    t_raw = (art.get("headline") or "").strip()
+                    d_raw = (art.get("description") or "").strip()
+                    pub = (art.get("published") or "")[:16].replace("T", " ")
+                    if not t_raw:
+                        continue
+                    t_es = _translate_to_spanish(t_raw)
+                    d_es = _translate_to_spanish(d_raw[:180]) if d_raw else ""
+                    txt = f"{t_raw} {t_es}".lower()
+                    is_alert = any(t in txt for t in alert_terms)
+                    noticias.append({
+                        "fuente": "Premier League IA",
+                        "titular": t_es,
+                        "titular_en": t_raw,
+                        "resumen": d_es,
+                        "fecha": pub,
+                        "tipo": "ALERTA / BAJA / DT" if is_alert else "NOTICIA LIGA",
+                        "critica": is_alert
+                    })
+        except Exception:
+            pass
+
     if noticias:
-        set_cached("rss_news_es", noticias)
+        set_cached("rss_news_es_v2", noticias)
     return noticias
 
 def filter_team_news(all_news: List[Dict[str, Any]], home_espn: str, away_espn: str, home_short: str, away_short: str) -> Dict[str, Any]:
@@ -203,6 +243,70 @@ def _fetch_url_events(url: str) -> list:
     except Exception:
         pass
     return []
+
+def _traducir_estatus_baja(status_raw: str) -> str:
+    st = (status_raw or "").strip().lower()
+    if "suspend" in st or "red" in st or "ban" in st:
+        return "Suspendido (Tarjetas/Expulsión)"
+    if "out" in st or "ruled" in st:
+        return "Baja confirmada (Lesión)"
+    if "doubt" in st or "question" in st:
+        return "En duda"
+    return status_raw or "Baja reportada"
+
+def get_round_injuries_and_suspensions_cached(known_teams: list) -> List[Dict[str, Any]]:
+    """
+    Extrae de ESPN todas las bajas por lesión, amonestaciones acumuladas o expulsión
+    de los equipos de la Premier League para la jornada activa.
+    """
+    cached = get_cached("round_injuries_list")
+    if cached is not None:
+        return cached
+
+    now = datetime.now(timezone.utc)
+    urls = ["https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"]
+    for d in range(0, 8):
+        day_str = (now + timedelta(days=d)).strftime("%Y%m%d")
+        urls.append(f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={day_str}")
+
+    bajas_list: List[Dict[str, Any]] = []
+    seen_players = set()
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futures = [pool.submit(_fetch_url_events, u) for u in urls]
+        for fut in as_completed(futures):
+            for ev in fut.result():
+                comp = ev.get("competitions", [{}])[0]
+                for inj_group in comp.get("injuries", []):
+                    t_espn = inj_group.get("team", {}).get("displayName", "")
+                    t_norm = normalize_team(t_espn, known_teams)
+                    abbr = inj_group.get("team", {}).get("abbreviation", t_norm[:3].upper())
+                    for item in inj_group.get("injuries", []):
+                        ath_obj = item.get("athlete", {})
+                        ath = ath_obj.get("displayName", "")
+                        pos_abbr = ath_obj.get("position", {}).get("abbreviation", "")
+                        st_raw = item.get("status", "")
+                        key_p = f"{t_norm}__{ath}"
+                        if not ath or key_p in seen_players:
+                            continue
+                        seen_players.add(key_p)
+
+                        st_es = _traducir_estatus_baja(st_raw)
+                        is_susp = "suspend" in st_raw.lower() or "ban" in st_raw.lower() or "red" in st_raw.lower()
+                        impacto_xg = "-0.08 xG" if ("out" in st_raw.lower() or is_susp) else "-0.04 xG"
+
+                        bajas_list.append({
+                            "equipo": t_norm,
+                            "abreviatura": abbr,
+                            "jugador": ath,
+                            "posicion": pos_abbr,
+                            "estatus": st_es,
+                            "tipo": "SUSPENSIÓN / TARJETAS" if is_susp else "LESIÓN",
+                            "impacto_xg": impacto_xg
+                        })
+
+    set_cached("round_injuries_list", bajas_list)
+    return bajas_list
 
 def get_recent_cup_matches_cached(known_teams: list) -> Dict[str, List[Dict[str, Any]]]:
     cached = get_cached("cup_recent_matches")
@@ -433,7 +537,7 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
             t_name = normalize_team(inj_group.get("team", {}).get("displayName", ""), known_teams)
             for item in inj_group.get("injuries", []):
                 ath = item.get("athlete", {}).get("displayName", "")
-                st = item.get("status", "")
+                st = _traducir_estatus_baja(item.get("status", ""))
                 if ath:
                     label = f"{ath} ({st})" if st else ath
                     if t_name == home_norm:
@@ -459,10 +563,6 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
     return parsed
 
 def fetch_full_round_espn_slate(known_teams: list, standings_table: list = None) -> list:
-    """
-    Consulta únicamente la jornada de esta semana (ventana de 7 días),
-    evitando congelar partidos lejanos sin momios, bajas ni noticias reales.
-    """
     now = datetime.now(timezone.utc)
     limit_dt = now + timedelta(days=7)
     seen_ids = set()
@@ -481,7 +581,6 @@ def fetch_full_round_espn_slate(known_teams: list, standings_table: list = None)
                 slate.extend(parse_espn_events_to_slate(events, known_teams, seen_ids, now, limit_dt))
 
     slate.sort(key=lambda x: x["fecha_utc"])
-    # Tomar máximo los 10 partidos de la jornada inmediata en curso / próxima semana
     slate = slate[:10]
     current_j = _get_current_played_round(standings_table)
     for item in slate:
@@ -489,14 +588,6 @@ def fetch_full_round_espn_slate(known_teams: list, standings_table: list = None)
     return slate
 
 def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> Dict[str, Any]:
-    """
-    Selector jerárquico calibrado con filtros estrictos de probabilidad y xG:
-    1) ML directo solo si prob >= 57.0% y ventaja >= 20.0% (evita favoritos falsos).
-    2) Over 2.5 solo si prob >= 58.5% Y xG combinado >= 2.70.
-    3) Under 2.5 solo si prob >= 59.5% Y xG combinado <= 2.08 (evita Unders en partidos abiertos).
-    4) Ambos Anotan SÍ solo si prob >= 58.5% Y ambos xG >= 1.15.
-    5) Cobertura Doble Oportunidad (1X / X2) cuando el cruce es cerrado (72% - 85% prob).
-    """
     p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
     pgol = dep["simulacion_monte_carlo"]["mercados_goles_pct"]
     elo = dep["fuerzas_y_elo_dinamico"]
@@ -619,16 +710,10 @@ def save_audit_store(store: Dict[str, Any]):
         threading.Thread(target=_sync_audit_to_github, args=(store,), daemon=True).start()
 
 def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
-    """
-    Mantiene las jornadas históricas J12 (10), J13 (10), J14 (10) intactas,
-    agrupa los 10 partidos de la semana del 12-14 Dic como Jornada 15 (9 jugados + 1 hoy),
-    y elimina partidos lejanos (J17+) que aún no corresponden a esta semana.
-    """
     now = datetime.now(timezone.utc)
     max_allowed_dt = now + timedelta(days=7)
     changed = False
 
-    # 1. Eliminar partidos lejanos que aún no están finalizados y superan la ventana de 7 días
     for ev_id, reg in list(registros.items()):
         if reg.get("estado") != "FINALIZADO":
             try:
@@ -639,7 +724,6 @@ def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
             except Exception:
                 pass
 
-    # 2. Ordenar todos los partidos válidos cronológicamente y asignar bloques exactos de 10 por jornada
     ordered = sorted(registros.values(), key=lambda x: x["fecha_utc"])
     for idx, reg in enumerate(ordered):
         expected_j = 12 + (idx // 10)
@@ -698,10 +782,6 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
         save_audit_store(store)
 
 def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
-    """
-    Sincroniza los partidos cerrados desde la J12 hasta hoy (39 partidos: 10 J12 + 10 J13 + 10 J14 + 9 J15)
-    manteniendo intactos los picks congelados y agregando hoy HUL vs TOT como juego 10 de J15.
-    """
     now = datetime.now(timezone.utc)
     cutoff = datetime(2026, 11, 26, tzinfo=timezone.utc)
     hist_df = get_historical_cached()
@@ -748,7 +828,6 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
         hg = int(hc.get("score", 0))
         ag = int(ac.get("score", 0))
 
-        # Si ya estaba registrado pre-juego -> conservar su pick congelado intacto, solo calificar resultado
         if ev_id in registros:
             reg = registros[ev_id]
             if reg.get("estado") != "FINALIZADO":
@@ -965,11 +1044,9 @@ def get_premier_real_audit() -> Dict[str, Any]:
         changed = False
         now = datetime.now(timezone.utc)
 
-        # 1. Sincronizar resultados cerrados desde J12 hasta hoy
         if _sync_recent_finished_matches(registros):
             changed = True
 
-        # 2. Asegurar que los partidos de esta semana (incluyendo HUL vs TOT hoy) estén registrados
         hist_df = get_historical_cached()
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
         standings_table = get_standings_cached(known_teams)
@@ -1019,7 +1096,6 @@ def get_premier_real_audit() -> Dict[str, Any]:
                 }
                 changed = True
 
-        # 3. Calificar pendientes si ya concluyeron
         for ev_id, reg in list(registros.items()):
             if reg.get("estado") == "FINALIZADO":
                 continue
@@ -1050,7 +1126,6 @@ def get_premier_real_audit() -> Dict[str, Any]:
             except Exception:
                 continue
 
-        # 4. Normalizar bloques exactos de 10 juegos por jornada y depurar jornadas lejanas (J17+)
         if _normalize_round_assignments(registros):
             changed = True
 
@@ -1171,9 +1246,11 @@ def get_league_standings_and_news() -> Dict[str, Any]:
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
         standings_list = get_standings_cached(known_teams)
         noticias = get_rss_feed_cached()
+        bajas_jornada = get_round_injuries_and_suspensions_cached(known_teams)
         return {
             "tabla_posiciones": standings_list,
-            "noticias_liga": noticias[:30]
+            "noticias_liga": noticias[:25],
+            "bajas_jornada": bajas_jornada
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
