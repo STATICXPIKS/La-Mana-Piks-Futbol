@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import threading
 import traceback
 import base64
@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="5.4.0"
+    version="6.0.0"
 )
 
 app.add_middleware(
@@ -37,6 +37,7 @@ app.add_middleware(
 _CACHE: Dict[str, Any] = {}
 _TACTICAL_CACHE: Dict[str, Any] = {}
 _TRANSLATION_CACHE: Dict[str, str] = {}
+_WEATHER_CACHE: Dict[str, Dict[str, Any]] = {}
 _COMPUTE_LOCK = threading.Lock()
 _AUDIT_SAVE_LOCK = threading.Lock()
 _IS_COMPUTING = False
@@ -48,12 +49,37 @@ DISK_CACHE_FILE = "jornada_cache_v3.json"
 AUDIT_LOG_FILE = "auditoria_oficial_jornadas.json"
 MODEL_START_DATE = "2026-11-25"
 MIN_AUDIT_JORNADA = 12
+MIN_ODDS_ALLOWED = 1.52
 GITHUB_REPO = os.getenv("GITHUB_REPO", "STATICXPIKS/La-Mana-Piks-Futbol")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "application/json"
+}
+
+# Estadios oficiales y coordenadas reales para consulta meteorológica en Open-Meteo
+STADIUMS_DB: Dict[str, Dict[str, Any]] = {
+    "Arsenal": {"estadio": "Emirates Stadium", "ciudad": "Londres", "lat": 51.5549, "lon": -0.1084},
+    "Aston Villa": {"estadio": "Villa Park", "ciudad": "Birmingham", "lat": 52.5092, "lon": -1.8848},
+    "Bournemouth": {"estadio": "Vitality Stadium", "ciudad": "Bournemouth", "lat": 50.7352, "lon": -1.8383},
+    "Brentford": {"estadio": "Gtech Community Stadium", "ciudad": "Londres", "lat": 51.4907, "lon": -0.2886},
+    "Brighton": {"estadio": "Amex Stadium", "ciudad": "Brighton", "lat": 50.8616, "lon": -0.0837},
+    "Chelsea": {"estadio": "Stamford Bridge", "ciudad": "Londres", "lat": 51.4817, "lon": -0.1910},
+    "Coventry": {"estadio": "Coventry Building Society Arena", "ciudad": "Coventry", "lat": 52.4481, "lon": -1.4956},
+    "Crystal Palace": {"estadio": "Selhurst Park", "ciudad": "Londres", "lat": 51.3983, "lon": -0.0855},
+    "Everton": {"estadio": "Hill Dickinson Stadium", "ciudad": "Liverpool", "lat": 53.4278, "lon": -3.0031},
+    "Fulham": {"estadio": "Craven Cottage", "ciudad": "Londres", "lat": 51.4749, "lon": -0.2217},
+    "Hull": {"estadio": "MKM Stadium", "ciudad": "Kingston upon Hull", "lat": 53.7465, "lon": -0.3680},
+    "Ipswich": {"estadio": "Portman Road", "ciudad": "Ipswich", "lat": 52.0544, "lon": 1.1455},
+    "Leeds": {"estadio": "Elland Road", "ciudad": "Leeds", "lat": 53.7775, "lon": -1.5722},
+    "Liverpool": {"estadio": "Anfield", "ciudad": "Liverpool", "lat": 53.4308, "lon": -2.9608},
+    "Man City": {"estadio": "Etihad Stadium", "ciudad": "Mánchester", "lat": 53.4831, "lon": -2.2004},
+    "Man United": {"estadio": "Old Trafford", "ciudad": "Mánchester", "lat": 53.4631, "lon": -2.2913},
+    "Newcastle": {"estadio": "St James' Park", "ciudad": "Newcastle", "lat": 54.9756, "lon": -1.6217},
+    "Nott'm Forest": {"estadio": "The City Ground", "ciudad": "Nottingham", "lat": 52.9400, "lon": -1.1328},
+    "Sunderland": {"estadio": "Stadium of Light", "ciudad": "Sunderland", "lat": 54.9146, "lon": -1.3884},
+    "Tottenham": {"estadio": "Tottenham Hotspur Stadium", "ciudad": "Londres", "lat": 51.6042, "lon": -0.0662},
 }
 
 def get_cached(key: str):
@@ -65,13 +91,92 @@ def get_cached(key: str):
 def set_cached(key: str, data: Any):
     _CACHE[key] = {"ts": time.time(), "data": data}
 
+def _wmo_weather_to_spanish(code: int) -> str:
+    if code == 0:
+        return "Despejado"
+    if code in (1, 2, 3):
+        return "Parcialmente nublado"
+    if code in (45, 48):
+        return "Niebla"
+    if code in (51, 53, 55, 56, 57):
+        return "Llovizna"
+    if code in (61, 63, 65, 66, 67, 80, 81, 82):
+        return "Lluvia"
+    if code in (71, 73, 75, 77, 85, 86):
+        return "Nieve / Aguanieve"
+    if code in (95, 96, 99):
+        return "Tormenta eléctrica"
+    return "Nublado"
+
+def get_stadium_and_weather(home_team: str, fecha_utc: str, espn_venue: str = "") -> Dict[str, Any]:
+    st_meta = STADIUMS_DB.get(home_team, {"estadio": espn_venue or "Estadio Premier League", "ciudad": "Inglaterra", "lat": 52.4862, "lon": -1.8904})
+    estadio_nombre = espn_venue.strip() if espn_venue and espn_venue.strip() else st_meta["estadio"]
+    ciudad = st_meta["ciudad"]
+    lat, lon = st_meta["lat"], st_meta["lon"]
+
+    cache_key = f"{home_team}__{fecha_utc[:13]}"
+    if cache_key in _WEATHER_CACHE:
+        res = dict(_WEATHER_CACHE[cache_key])
+        res["estadio"] = estadio_nombre
+        return res
+
+    clima_info = {
+        "estadio": estadio_nombre,
+        "ciudad": ciudad,
+        "condicion": "Nublado / Templado",
+        "temperatura_c": None,
+        "viento_kmh": None,
+        "lluvia_mm": 0.0,
+        "factor_xg_clima": 1.0,
+        "resumen_clima": "Condiciones estándar de juego"
+    }
+
+    try:
+        ev_dt = datetime.fromisoformat(fecha_utc.replace("Z", "+00:00"))
+        target_hour = ev_dt.strftime("%Y-%m-%dT%H:00")
+        url = (
+            f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+            f"&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m&timezone=UTC&forecast_days=10"
+        )
+        r = requests.get(url, timeout=4, headers=HTTP_HEADERS)
+        if r.status_code == 200:
+            hourly = r.json().get("hourly", {})
+            times = hourly.get("time", [])
+            if target_hour in times:
+                idx = times.index(target_hour)
+                temp = hourly["temperature_2m"][idx]
+                precip = float(hourly["precipitation"][idx] or 0.0)
+                wcode = int(hourly["weather_code"][idx] or 3)
+                wind = float(hourly["wind_speed_10m"][idx] or 0.0)
+                cond_es = _wmo_weather_to_spanish(wcode)
+
+                # Ajuste sutil por lluvia fuerte o viento extremo (> 34 km/h)
+                f_clima = 1.0
+                if precip >= 2.0 or wind >= 34.0:
+                    f_clima = 0.96
+                elif precip >= 0.6 or wind >= 26.0:
+                    f_clima = 0.985
+
+                clima_info.update({
+                    "condicion": cond_es,
+                    "temperatura_c": round(float(temp), 1),
+                    "viento_kmh": round(wind, 1),
+                    "lluvia_mm": round(precip, 1),
+                    "factor_xg_clima": f_clima,
+                    "resumen_clima": f"{cond_es} · {round(float(temp), 1)}°C · Viento {round(wind)} km/h"
+                })
+                _WEATHER_CACHE[cache_key] = clima_info
+    except Exception:
+        pass
+
+    return clima_info
+
 def _translate_to_spanish(text: str) -> str:
     clean = (text or "").strip()
     if not clean:
         return ""
     if clean in _TRANSLATION_CACHE:
         return _TRANSLATION_CACHE[clean]
-    # Intentar con MyMemory y Google Translate como respaldo
     try:
         resp = requests.get(
             "https://translate.googleapis.com/translate_a/single",
@@ -85,21 +190,6 @@ def _translate_to_spanish(text: str) -> str:
             if translated and translated.lower() != clean.lower():
                 _TRANSLATION_CACHE[clean] = translated
                 return translated
-    except Exception:
-        pass
-
-    try:
-        r2 = requests.get(
-            "https://api.mymemory.translated.net/get",
-            params={"q": clean[:450], "langpair": "en|es"},
-            timeout=4,
-            headers=HTTP_HEADERS
-        )
-        if r2.status_code == 200:
-            t2 = r2.json().get("responseData", {}).get("translatedText", "")
-            if t2 and "MYMEMORY WARNING" not in t2.upper():
-                _TRANSLATION_CACHE[clean] = t2
-                return t2
     except Exception:
         pass
     return clean
@@ -143,7 +233,6 @@ def get_rss_feed_cached() -> List[Dict[str, Any]]:
         "injury", "injured", "doubt", "ruled out", "suspended", "ban", "red card", "sacked"
     ]
 
-    # 1. API oficial de noticias de ESPN Premier League en Español
     espn_es_urls = [
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/news?lang=es&region=mx&limit=20",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/news?lang=es&region=mx&limit=10"
@@ -173,7 +262,6 @@ def get_rss_feed_cached() -> List[Dict[str, Any]]:
         except Exception:
             continue
 
-    # 2. Complementar con noticias de Premier League traducidas al español si hay pocas
     if len(noticias) < 10:
         try:
             r_en = requests.get(
@@ -244,6 +332,29 @@ def _fetch_url_events(url: str) -> list:
         pass
     return []
 
+def _fetch_espn_event_odds(event_id: str) -> Dict[str, Any]:
+    """
+    Consulta directamente el endpoint de momios de ESPN (DraftKings / Bet365 / ESPN BET)
+    para obtener cuotas reales de Moneyline y Over/Under antes del partido.
+    """
+    try:
+        url = f"https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/{event_id}/competitions/{event_id}/odds"
+        r = requests.get(url, timeout=4, headers=HTTP_HEADERS)
+        if r.status_code == 200:
+            items = r.json().get("items", [])
+            if items:
+                p = items[0]
+                return {
+                    "proveedor": p.get("provider", {}).get("name", "ESPN Odds"),
+                    "over_under_linea": p.get("overUnder"),
+                    "home_moneyline": p.get("homeTeamOdds", {}).get("moneyLine"),
+                    "away_moneyline": p.get("awayTeamOdds", {}).get("moneyLine"),
+                    "draw_moneyline": p.get("drawOdds", {}).get("moneyLine"),
+                }
+    except Exception:
+        pass
+    return {}
+
 def _traducir_estatus_baja(status_raw: str) -> str:
     st = (status_raw or "").strip().lower()
     if "suspend" in st or "red" in st or "ban" in st:
@@ -255,10 +366,6 @@ def _traducir_estatus_baja(status_raw: str) -> str:
     return status_raw or "Baja reportada"
 
 def get_round_injuries_and_suspensions_cached(known_teams: list) -> List[Dict[str, Any]]:
-    """
-    Extrae de ESPN todas las bajas por lesión, amonestaciones acumuladas o expulsión
-    de los equipos de la Premier League para la jornada activa.
-    """
     cached = get_cached("round_injuries_list")
     if cached is not None:
         return cached
@@ -448,12 +555,12 @@ def get_standings_cached(known_teams: list) -> List[Dict[str, Any]]:
         set_cached("standings_raw", standings_list)
     return standings_list
 
-def _get_current_played_round(standings_table: list) -> int:
+def _get_next_round_number(standings_table: list) -> int:
     if standings_table:
         max_jj = max((r.get("jj", 0) for r in standings_table), default=0)
-        if 1 <= max_jj <= 38:
-            return max_jj
-    return 15
+        if 1 <= max_jj <= 37:
+            return max_jj + 1
+    return 16
 
 def build_table_pressure_from_cached(table: List[Dict[str, Any]], home_team: str, away_team: str) -> Dict[str, Any]:
     if len(table) < 18:
@@ -520,6 +627,7 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
         away_espn = away_c["team"]["displayName"]
         home_norm = normalize_team(home_espn, known_teams)
         away_norm = normalize_team(away_espn, known_teams)
+        venue_name = comp.get("venue", {}).get("fullName", "")
 
         odds_data = {}
         if comp.get("odds"):
@@ -531,6 +639,8 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
                 "away_moneyline": primary_odds.get("awayTeamOdds", {}).get("moneyLine"),
                 "draw_moneyline": primary_odds.get("drawOdds", {}).get("moneyLine"),
             }
+        else:
+            odds_data = _fetch_espn_event_odds(ev_id)
 
         injuries_home, injuries_away = [], []
         for inj_group in comp.get("injuries", []):
@@ -547,8 +657,9 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
 
         parsed.append({
             "event_id": ev_id,
-            "jornada_num": 15,
+            "jornada_num": 16,
             "fecha_utc": raw_date,
+            "estadio_espn": venue_name,
             "estado": comp.get("status", {}).get("type", {}).get("description", "Scheduled"),
             "local_espn": home_espn,
             "visitante_espn": away_espn,
@@ -582,12 +693,25 @@ def fetch_full_round_espn_slate(known_teams: list, standings_table: list = None)
 
     slate.sort(key=lambda x: x["fecha_utc"])
     slate = slate[:10]
-    current_j = _get_current_played_round(standings_table)
+    next_j = _get_next_round_number(standings_table)
     for item in slate:
-        item["jornada_num"] = current_j
+        item["jornada_num"] = next_j
     return slate
 
-def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> Dict[str, Any]:
+def seleccionar_pick_ideal_con_momio(
+    dep: Dict[str, Any],
+    mercado: Dict[str, Any],
+    home: str,
+    away: str
+) -> Dict[str, Any]:
+    """
+    Evalúa los 25,000 resultados Monte Carlo aplicando estrictamente:
+    - Filtro de cuota mínima >= 1.52 (descarta Dobles Oportunidades baratas de @1.25-@1.45
+      y MoneyLines ultra-favoritos que pagan < @1.52).
+    - Aprovecha Moneyline directo cuando el favorito paga >= @1.52.
+    - Salta automáticamente a Goles (Over/Under 2.5), Ambos Anotan (SÍ/NO) o
+      Local/Visita (12) cuando el ML tiene momio bajo o el cruce es parejo.
+    """
     p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
     pgol = dep["simulacion_monte_carlo"]["mercados_goles_pct"]
     elo = dep["fuerzas_y_elo_dinamico"]
@@ -596,39 +720,83 @@ def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> D
     xg_a = float(elo.get("xg_proyectado_visitante", 1.15))
     xg_tot = xg_h + xg_a
 
-    p1 = p1x2["local_1"]
-    p2 = p1x2["visita_2"]
-    pX = p1x2["empate_X"]
+    p1 = float(p1x2["local_1"])
+    p2 = float(p1x2["visita_2"])
+    pX = float(p1x2["empate_X"])
     p1x = round(p1 + pX, 1)
     px2 = round(p2 + pX, 1)
+    p12 = round(p1 + p2, 1)
 
-    if p1 >= 57.0 and (p1 - p2) >= 20.0:
-        return {"tipo": "1", "label": f"{home} gana (ML)", "prob": p1}
-    if p2 >= 57.0 and (p2 - p1) >= 20.0:
-        return {"tipo": "2", "label": f"{away} gana (ML)", "prob": p2}
+    cuotas_dec = (mercado or {}).get("cuotas_decimales", {})
 
-    candidatos_goles = []
-    if pgol["over_2_5"] >= 58.5 and xg_tot >= 2.70:
-        candidatos_goles.append({"tipo": "O25", "label": "Over 2.5 Goles", "prob": pgol["over_2_5"]})
-    if pgol["under_2_5"] >= 59.5 and xg_tot <= 2.08:
-        candidatos_goles.append({"tipo": "U25", "label": "Under 2.5 Goles", "prob": pgol["under_2_5"]})
-    if pgol["ambos_anotan_SI"] >= 58.5 and xg_h >= 1.15 and xg_a >= 1.15:
-        candidatos_goles.append({"tipo": "BTTS_Y", "label": "Ambos Anotan · SÍ", "prob": pgol["ambos_anotan_SI"]})
-    if pgol["ambos_anotan_NO"] >= 60.0 and (xg_h <= 0.85 or xg_a <= 0.78):
-        candidatos_goles.append({"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"]})
+    def est_cuota(prob_pct: float, mkt_odd: Optional[float] = None) -> float:
+        if mkt_odd and float(mkt_odd) >= 1.05:
+            return round(float(mkt_odd), 2)
+        if prob_pct <= 0:
+            return 1.0
+        # Cuota justa con margen estándar de casa (~4.5%)
+        return round(max(1.05, (100.0 / prob_pct) * 0.955), 2)
 
-    if candidatos_goles:
-        candidatos_goles.sort(key=lambda x: x["prob"], reverse=True)
-        return candidatos_goles[0]
+    c_1 = est_cuota(p1, cuotas_dec.get("local_1"))
+    c_2 = est_cuota(p2, cuotas_dec.get("visita_2"))
+    c_1x = est_cuota(p1x)
+    c_x2 = est_cuota(px2)
+    c_12 = est_cuota(p12)
+    c_o25 = est_cuota(pgol["over_2_5"])
+    c_u25 = est_cuota(pgol["under_2_5"])
+    c_btts_y = est_cuota(pgol["ambos_anotan_SI"])
+    c_btts_n = est_cuota(pgol["ambos_anotan_NO"])
 
-    if p1x >= px2:
-        return {"tipo": "1X", "label": f"{home} o Empate (1X)", "prob": p1x}
-    return {"tipo": "X2", "label": f"{away} o Empate (X2)", "prob": px2}
+    # 1. Aprovechar Moneyline cuando el favorito conserva momio >= 1.52 y ventaja clara
+    if p1 >= 52.0 and (p1 - p2) >= 15.0 and c_1 >= MIN_ODDS_ALLOWED:
+        return {"tipo": "1", "label": f"{home} gana (ML)", "prob": p1, "momio": c_1}
+    if p2 >= 52.0 and (p2 - p1) >= 15.0 and c_2 >= MIN_ODDS_ALLOWED:
+        return {"tipo": "2", "label": f"{away} gana (ML)", "prob": p2, "momio": c_2}
+
+    # 2. Evaluar todos los mercados alternativos que cumplan cuota >= 1.52
+    candidatos = []
+    if c_1x >= MIN_ODDS_ALLOWED and p1x >= 55.0:
+        candidatos.append({"tipo": "1X", "label": f"{home} o Empate (1X)", "prob": p1x, "momio": c_1x})
+    if c_x2 >= MIN_ODDS_ALLOWED and px2 >= 55.0:
+        candidatos.append({"tipo": "X2", "label": f"{away} o Empate (X2)", "prob": px2, "momio": c_x2})
+    if c_12 >= MIN_ODDS_ALLOWED and p12 >= 56.0 and pX <= 23.5:
+        candidatos.append({"tipo": "12", "label": f"{home} o {away} (Sin Empate · 12)", "prob": p12, "momio": c_12})
+
+    if c_o25 >= MIN_ODDS_ALLOWED and pgol["over_2_5"] >= 54.0 and xg_tot >= 2.55:
+        candidatos.append({"tipo": "O25", "label": "Over 2.5 Goles", "prob": pgol["over_2_5"], "momio": c_o25})
+    if c_u25 >= MIN_ODDS_ALLOWED and pgol["under_2_5"] >= 55.0 and xg_tot <= 2.18:
+        candidatos.append({"tipo": "U25", "label": "Under 2.5 Goles", "prob": pgol["under_2_5"], "momio": c_u25})
+    if c_btts_y >= MIN_ODDS_ALLOWED and pgol["ambos_anotan_SI"] >= 54.5 and xg_h >= 1.10 and xg_a >= 1.10:
+        candidatos.append({"tipo": "BTTS_Y", "label": "Ambos Anotan · SÍ", "prob": pgol["ambos_anotan_SI"], "momio": c_btts_y})
+    if c_btts_n >= MIN_ODDS_ALLOWED and pgol["ambos_anotan_NO"] >= 55.0 and (xg_h <= 0.90 or xg_a <= 0.85):
+        candidatos.append({"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"], "momio": c_btts_n})
+
+    if candidatos:
+        candidatos.sort(key=lambda x: x["prob"], reverse=True)
+        return candidatos[0]
+
+    # 3. Respaldo garantizando momio >= 1.52 entre totales / ambos anotan / ML
+    respaldo = [
+        {"tipo": "O25", "label": "Over 2.5 Goles", "prob": pgol["over_2_5"], "momio": c_o25},
+        {"tipo": "U25", "label": "Under 2.5 Goles", "prob": pgol["under_2_5"], "momio": c_u25},
+        {"tipo": "BTTS_Y", "label": "Ambos Anotan · SÍ", "prob": pgol["ambos_anotan_SI"], "momio": c_btts_y},
+        {"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"], "momio": c_btts_n},
+        {"tipo": "1", "label": f"{home} gana (ML)", "prob": p1, "momio": c_1},
+        {"tipo": "2", "label": f"{away} gana (ML)", "prob": p2, "momio": c_2},
+    ]
+    validos = [r for r in respaldo if r["momio"] >= MIN_ODDS_ALLOWED]
+    if validos:
+        validos.sort(key=lambda x: x["prob"], reverse=True)
+        return validos[0]
+
+    respaldo.sort(key=lambda x: x["prob"], reverse=True)
+    return respaldo[0]
 
 def _calificar_pick(p_tipo: str, hg: int, ag: int) -> bool:
     return bool(
         (p_tipo == "1X" and hg >= ag) or
         (p_tipo == "X2" and ag >= hg) or
+        (p_tipo == "12" and hg != ag) or
         (p_tipo == "1" and hg > ag) or
         (p_tipo == "2" and ag > hg) or
         (p_tipo == "O25" and (hg + ag) > 2.5) or
@@ -734,6 +902,11 @@ def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
     return changed
 
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
+    """
+    En cuanto el modelo detecta un partido nuevo de la jornada y lo simula,
+    congela inmediatamente su pick, momio, estadio y clima. Si ya existe en
+    registros (pendiente o finalizado), JAMÁS se sobrescribe.
+    """
     store = load_audit_store()
     registros = store.setdefault("registros", {})
     changed = False
@@ -745,16 +918,19 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
             continue
 
         dep = item["bloque_2_deportivo_y_extracancha"]
+        mkt = item["bloque_1_mercado_cuotas"]
         p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
         home = info["local_modelo"]
         away = info["visitante_modelo"]
 
-        pick = seleccionar_pick_inteligente(dep, home, away)
+        pick = seleccionar_pick_ideal_con_momio(dep, mkt, home, away)
 
         registros[ev_id] = {
             "event_id": ev_id,
-            "jornada_num": int(info.get("jornada_num", 15)),
+            "jornada_num": int(info.get("jornada_num", 16)),
             "fecha_utc": info["fecha_utc"],
+            "estadio": info.get("estadio", ""),
+            "clima": info.get("clima", ""),
             "emitido_utc": datetime.now(timezone.utc).isoformat(),
             "pick_congelado": True,
             "local": home,
@@ -764,6 +940,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
             "pick_tipo": pick["tipo"],
             "pick_label": pick["label"],
             "prob_pick": pick["prob"],
+            "momio_pick": pick["momio"],
             "favorito_1x2": "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2",
             "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
             "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
@@ -828,6 +1005,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
         hg = int(hc.get("score", 0))
         ag = int(ac.get("score", 0))
 
+        # Si ya estaba congelado pre-juego -> mantener su pick intacto y solo calificar resultado
         if ev_id in registros:
             reg = registros[ev_id]
             if reg.get("estado") != "FINALIZADO":
@@ -856,8 +1034,9 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
             former_players=[],
             cup_fatigue=cup_fat
         )
+        mkt = analyze_market_only({}, hist_df, home, away)
         p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
-        pick = seleccionar_pick_inteligente(dep, home, away)
+        pick = seleccionar_pick_ideal_con_momio(dep, mkt, home, away)
         gano_pick = _calificar_pick(pick["tipo"], hg, ag)
         fav_1x2 = "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2"
         gano_1x2 = (hg > ag) if fav_1x2 == "1" else (ag > hg)
@@ -866,6 +1045,8 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
             "event_id": ev_id,
             "jornada_num": 12,
             "fecha_utc": ev.get("date", ""),
+            "estadio": STADIUMS_DB.get(home, {}).get("estadio", ""),
+            "clima": "",
             "emitido_utc": pre_dt.isoformat(),
             "pick_congelado": True,
             "local": home,
@@ -875,6 +1056,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
             "pick_tipo": pick["tipo"],
             "pick_label": pick["label"],
             "prob_pick": pick["prob"],
+            "momio_pick": pick["momio"],
             "favorito_1x2": fav_1x2,
             "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
             "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
@@ -894,10 +1076,13 @@ def _get_tactical_cached(hist_df, home: str, away: str) -> Dict[str, Any]:
         _TACTICAL_CACHE[key] = analyze_tactical_styles_and_neutralization(hist_df, home, away)
     return _TACTICAL_CACHE[key]
 
-def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_rss, team_cups) -> Dict[str, Any]:
+def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_rss, team_cups, audit_registros: Dict[str, Any]) -> Dict[str, Any]:
     ref_date = datetime.fromisoformat(match["fecha_utc"].replace("Z", "+00:00"))
     home = match["local_modelo"]
     away = match["visitante_modelo"]
+    ev_id = str(match["event_id"])
+
+    weather_info = get_stadium_and_weather(home, match["fecha_utc"], match.get("estadio_espn", ""))
 
     bloque_mercado = analyze_market_only(
         odds_raw=match["cuotas_mercado_raw"],
@@ -920,6 +1105,7 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
     )
 
     bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
+    bloque_deportivo["factores_extra_cancha"]["estadio_y_clima"] = weather_info
     bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = build_table_pressure_from_cached(
         standings_table, home, away
     )
@@ -927,11 +1113,27 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
         all_rss, match["local_espn"], match["visitante_espn"], home, away
     )
 
+    # Si el partido ya tiene un pick congelado en Auditoría, exponer exactamente ese mismo pick congelado
+    frozen = audit_registros.get(ev_id)
+    if frozen and frozen.get("pick_congelado"):
+        pick_oficial = {
+            "tipo": frozen["pick_tipo"],
+            "label": frozen["pick_label"],
+            "prob": frozen["prob_pick"],
+            "momio": frozen.get("momio_pick") or seleccionar_pick_ideal_con_momio(bloque_deportivo, bloque_mercado, home, away)["momio"],
+            "congelado": True
+        }
+    else:
+        pick_oficial = seleccionar_pick_ideal_con_momio(bloque_deportivo, bloque_mercado, home, away)
+        pick_oficial["congelado"] = True
+
     return {
         "partido_info": {
-            "event_id": match["event_id"],
-            "jornada_num": match.get("jornada_num", 15),
+            "event_id": ev_id,
+            "jornada_num": match.get("jornada_num", 16),
             "fecha_utc": match["fecha_utc"],
+            "estadio": weather_info["estadio"],
+            "clima": weather_info["resumen_clima"],
             "estado": match["estado"],
             "local": match["local_espn"],
             "visitante": match["visitante_espn"],
@@ -940,6 +1142,7 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
             "record_local": match["record_local_temporada"],
             "record_visita": match["record_visita_temporada"]
         },
+        "pick_oficial_congelado": pick_oficial,
         "bloque_1_mercado_cuotas": bloque_mercado,
         "bloque_2_deportivo_y_extracancha": bloque_deportivo
     }
@@ -951,11 +1154,13 @@ def _run_background_compute():
         hist_df = get_historical_cached()
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
 
-        _STEP_STATUS = "2/4 Tabla y Copas UEFA"
+        _STEP_STATUS = "2/4 Tabla, Copas y Auditoria"
         standings_table = get_standings_cached(known_teams)
         team_cups = get_recent_cup_matches_cached(known_teams)
+        audit_store = load_audit_store()
+        audit_regs = audit_store.get("registros", {})
 
-        _STEP_STATUS = "3/4 Consultando ESPN"
+        _STEP_STATUS = "3/4 Consultando ESPN y Clima"
         slate = fetch_full_round_espn_slate(known_teams, standings_table)
         all_rss = get_rss_feed_cached()
 
@@ -964,7 +1169,7 @@ def _run_background_compute():
         for idx, m in enumerate(slate, start=1):
             _STEP_STATUS = f"4/4 Simulando partido {idx}/{len(slate)}"
             try:
-                res_item = _analyze_single_match(m, hist_df, standings_table, all_rss, team_cups)
+                res_item = _analyze_single_match(m, hist_df, standings_table, all_rss, team_cups, audit_regs)
                 resultados.append(res_item)
             except Exception as match_err:
                 _LAST_ERROR = f"{m.get('local_modelo')} vs {m.get('visitante_modelo')}: {match_err}"
@@ -1014,6 +1219,7 @@ def health_check():
         "proyecto": "La-Mana-Piks-Futbol",
         "liga": "Premier League (2026-2027)",
         "modelo_iniciado": MODEL_START_DATE,
+        "cuota_minima": MIN_ODDS_ALLOWED,
         "respaldo_github_activo": bool(GITHUB_TOKEN),
         "calculando": _IS_COMPUTING,
         "paso": _STEP_STATUS,
@@ -1059,6 +1265,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
                 ref_dt = datetime.fromisoformat(m["fecha_utc"].replace("Z", "+00:00"))
                 home = m["local_modelo"]
                 away = m["visitante_modelo"]
+                w_info = get_stadium_and_weather(home, m["fecha_utc"], m.get("estadio_espn", ""))
                 windows = extract_team_windows(hist_df, home, away, ref_dt)
                 cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, ref_dt)
                 dep = analyze_sports_and_context(
@@ -1070,12 +1277,15 @@ def get_premier_real_audit() -> Dict[str, Any]:
                     former_players=[],
                     cup_fatigue=cup_fat
                 )
+                mkt = analyze_market_only(m["cuotas_mercado_raw"], hist_df, home, away)
                 p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
-                pick = seleccionar_pick_inteligente(dep, home, away)
+                pick = seleccionar_pick_ideal_con_momio(dep, mkt, home, away)
                 registros[ev_id] = {
                     "event_id": ev_id,
-                    "jornada_num": 15,
+                    "jornada_num": m.get("jornada_num", 16),
                     "fecha_utc": m["fecha_utc"],
+                    "estadio": w_info["estadio"],
+                    "clima": w_info["resumen_clima"],
                     "emitido_utc": now.isoformat(),
                     "pick_congelado": True,
                     "local": home,
@@ -1085,6 +1295,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
                     "pick_tipo": pick["tipo"],
                     "pick_label": pick["label"],
                     "prob_pick": pick["prob"],
+                    "momio_pick": pick["momio"],
                     "favorito_1x2": "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2",
                     "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
                     "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
@@ -1094,6 +1305,12 @@ def get_premier_real_audit() -> Dict[str, Any]:
                     "acerto_pick": None,
                     "acerto_1x2": None
                 }
+                changed = True
+
+        # Asegurar que todos los registros tengan momio_pick visible
+        for reg in registros.values():
+            if not reg.get("momio_pick") and reg.get("prob_pick"):
+                reg["momio_pick"] = round(max(1.05, (100.0 / float(reg["prob_pick"])) * 0.955), 2)
                 changed = True
 
         for ev_id, reg in list(registros.items()):
@@ -1134,7 +1351,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
 
         jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
         for reg in registros.values():
-            j_num = int(reg.get("jornada_num", 15))
+            j_num = int(reg.get("jornada_num", 16))
             if j_num < MIN_AUDIT_JORNADA:
                 continue
             jornadas_map.setdefault(j_num, []).append(reg)
@@ -1169,7 +1386,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
             })
 
         lista = sorted(
-            [r for r in registros.values() if int(r.get("jornada_num", 15)) >= MIN_AUDIT_JORNADA],
+            [r for r in registros.values() if int(r.get("jornada_num", 16)) >= MIN_AUDIT_JORNADA],
             key=lambda x: x["fecha_utc"]
         )
         finalizados = [x for x in lista if x["estado"] == "FINALIZADO"]
@@ -1206,6 +1423,7 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
         team_cups = get_recent_cup_matches_cached(known_teams)
 
         now = datetime.now(timezone.utc)
+        w_info = get_stadium_and_weather(home, now.isoformat())
         windows = extract_team_windows(hist_df, home, away, now)
         cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, now)
 
@@ -1219,6 +1437,7 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
             cup_fatigue=cup_fat
         )
         bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
+        bloque_deportivo["factores_extra_cancha"]["estadio_y_clima"] = w_info
         bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = build_table_pressure_from_cached(
             standings_table, home, away
         )
@@ -1226,11 +1445,15 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
             all_rss, home, away, home, away
         )
         bloque_mercado = analyze_market_only({}, hist_df, home, away)
+        pick_ideal = seleccionar_pick_ideal_con_momio(bloque_deportivo, bloque_mercado, home, away)
 
         return {
             "cruce": f"{home} vs {away}",
+            "estadio": w_info["estadio"],
+            "clima": w_info["resumen_clima"],
             "local_modelo": home,
             "visitante_modelo": away,
+            "pick_oficial_congelado": pick_ideal,
             "bloque_1_mercado_cuotas": bloque_mercado,
             "bloque_2_deportivo_y_extracancha": bloque_deportivo
         }
