@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from typing import Dict, Any, List, Optional
 import threading
 import traceback
@@ -11,7 +12,6 @@ import os
 import json
 import time
 import requests
-import xml.etree.ElementTree as ET
 from data_fetcher import load_historical_data, extract_team_windows, normalize_team
 from model_engine import analyze_market_only, analyze_sports_and_context
 from context_analyzer import (
@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="6.5.0"
+    version="6.7.0"
 )
 
 app.add_middleware(
@@ -44,12 +44,13 @@ _IS_COMPUTING = False
 _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
 _STEP_STATUS = "Iniciando"
-CACHE_TTL_SECONDS = 3600
+CACHE_TTL_SECONDS = 1800
 DISK_CACHE_FILE = "jornada_cache_v4.json"
 AUDIT_LOG_FILE = "auditoria_oficial_jornadas.json"
 MODEL_START_DATE = "2026-11-25"
 MIN_AUDIT_JORNADA = 12
 MIN_ODDS_ALLOWED = 1.52
+MX_TZ = ZoneInfo("America/Mexico_City")
 GITHUB_REPO = os.getenv("GITHUB_REPO", "STATICXPIKS/La-Mana-Piks-Futbol")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 
@@ -197,10 +198,11 @@ def load_disk_jornada_cache():
         try:
             with open(DISK_CACHE_FILE, "r", encoding="utf-8") as f:
                 saved = json.load(f)
-            data = saved.get("data", {})
-            if len(data.get("partidos", [])) > 0:
-                set_cached("jornada_full", data)
-                return data
+            if (time.time() - saved.get("ts", 0)) < CACHE_TTL_SECONDS:
+                data = saved.get("data", {})
+                if len(data.get("partidos", [])) > 0:
+                    set_cached("jornada_full", data)
+                    return data
         except Exception:
             pass
     return None
@@ -698,14 +700,6 @@ def seleccionar_pick_ideal_con_momio(
     home: str,
     away: str
 ) -> Dict[str, Any]:
-    """
-    Selector jerárquico calibrado con cuota mínima >= 1.52:
-    1) Moneyline directo si prob >= 52% y momio >= 1.52.
-    2) Doble oportunidad (1X / X2 / 12), Over/Under 2.5 Goles y Ambos Anotan (SÍ/NO) >= 1.52.
-    3) Respaldo inteligente en Córners (Over/Under 9.5) y Tarjetas (Over/Under 3.5)
-       únicamente cuando superan el 61% de probabilidad (momio >= 1.52) y el cruce
-       tradicional no presenta ventaja clara.
-    """
     mc = dep["simulacion_monte_carlo"]
     p1x2 = mc["probabilidades_1X2_pct"]
     pgol = mc["mercados_goles_pct"]
@@ -743,13 +737,11 @@ def seleccionar_pick_ideal_con_momio(
     c_btts_y = est_cuota(pgol["ambos_anotan_SI"])
     c_btts_n = est_cuota(pgol["ambos_anotan_NO"])
 
-    # 1. Moneyline directo cuando el favorito conserva momio >= 1.52
     if p1 >= 52.0 and (p1 - p2) >= 15.0 and c_1 >= MIN_ODDS_ALLOWED:
         return {"tipo": "1", "label": f"{home} gana (ML)", "prob": p1, "momio": c_1}
     if p2 >= 52.0 and (p2 - p1) >= 15.0 and c_2 >= MIN_ODDS_ALLOWED:
         return {"tipo": "2", "label": f"{away} gana (ML)", "prob": p2, "momio": c_2}
 
-    # 2. Mercados principales de doble oportunidad, goles y ambos anotan (>= 1.52)
     candidatos = []
     if c_1x >= MIN_ODDS_ALLOWED and p1x >= 55.0:
         candidatos.append({"tipo": "1X", "label": f"{home} o Empate (1X)", "prob": p1x, "momio": c_1x})
@@ -767,7 +759,6 @@ def seleccionar_pick_ideal_con_momio(
     if c_btts_n >= MIN_ODDS_ALLOWED and pgol["ambos_anotan_NO"] >= 55.0 and (xg_h <= 0.90 or xg_a <= 0.85):
         candidatos.append({"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"], "momio": c_btts_n})
 
-    # 3. Respaldo inteligente en Córners y Tarjetas si superan 61% de probabilidad (momio >= 1.52)
     p_co95 = float(pcorn.get("over_9_5", 0))
     p_cu95 = float(pcorn.get("under_9_5", 0))
     p_ca35 = float(pcards.get("over_3_5", 0))
@@ -850,6 +841,22 @@ def _calificar_pick(p_tipo: str, hg: int, ag: int, extras: Optional[Dict[str, Op
         (p_tipo == "BTTS_N" and (hg == 0 or ag == 0))
     )
 
+def _is_sealed_8pm_previous_day(fecha_utc: str, now_dt: datetime) -> bool:
+    """
+    Sella oficialmente el pick a partir de las 8:00 PM (20:00 hrs CDMX) del día
+    calendario anterior al partido (ej. viernes 8:00 PM para juegos del sábado).
+    """
+    try:
+        ev_utc = datetime.fromisoformat(fecha_utc.replace("Z", "+00:00"))
+        ev_mx = ev_utc.astimezone(MX_TZ)
+        now_mx = now_dt.astimezone(MX_TZ)
+
+        prev_day = ev_mx.date() - timedelta(days=1)
+        freeze_dt_mx = datetime(prev_day.year, prev_day.month, prev_day.day, 20, 0, 0, tzinfo=MX_TZ)
+        return now_mx >= freeze_dt_mx
+    except Exception:
+        return True
+
 def _sync_audit_to_github(store: Dict[str, Any]):
     if not GITHUB_TOKEN:
         return
@@ -867,7 +874,7 @@ def _sync_audit_to_github(store: Dict[str, Any]):
         content_str = json.dumps(store, ensure_ascii=False, indent=2)
         b64_content = base64.b64encode(content_str.encode("utf-8")).decode("utf-8")
         payload = {
-            "message": f"Audit sync ({len(store.get('registros', {}))} partidos)",
+            "message": f"Audit sync 8pm-prev-day ({len(store.get('registros', {}))} partidos)",
             "content": b64_content,
             "branch": "main"
         }
@@ -947,14 +954,22 @@ def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
     return changed
 
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
+    """
+    Sella oficialmente cada pick en Auditoría a partir de las 8:00 PM CDMX
+    del día anterior al partido.
+    """
     store = load_audit_store()
     registros = store.setdefault("registros", {})
+    now = datetime.now(timezone.utc)
     changed = False
 
     for item in resultados:
         info = item["partido_info"]
         ev_id = str(info["event_id"])
         if ev_id in registros:
+            continue
+
+        if not _is_sealed_8pm_previous_day(info["fecha_utc"], now):
             continue
 
         dep = item["bloque_2_deportivo_y_extracancha"]
@@ -971,7 +986,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
             "fecha_utc": info["fecha_utc"],
             "estadio": info.get("estadio", ""),
             "clima": info.get("clima", ""),
-            "emitido_utc": datetime.now(timezone.utc).isoformat(),
+            "emitido_utc": now.isoformat(),
             "pick_congelado": True,
             "local": home,
             "visitante": away,
@@ -1062,7 +1077,10 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
         home = normalize_team(home_espn, known_teams)
         away = normalize_team(away_espn, known_teams)
 
-        pre_dt = ev_dt - timedelta(hours=1)
+        ev_mx = ev_dt.astimezone(MX_TZ)
+        prev_day = ev_mx.date() - timedelta(days=1)
+        pre_dt = datetime(prev_day.year, prev_day.month, prev_day.day, 20, 0, 0, tzinfo=MX_TZ).astimezone(timezone.utc)
+
         windows = extract_team_windows(hist_df, home, away, pre_dt)
         cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, pre_dt)
         dep = analyze_sports_and_context(
@@ -1118,6 +1136,7 @@ def _get_tactical_cached(hist_df, home: str, away: str) -> Dict[str, Any]:
 
 def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_rss, team_cups, audit_registros: Dict[str, Any]) -> Dict[str, Any]:
     ref_date = datetime.fromisoformat(match["fecha_utc"].replace("Z", "+00:00"))
+    now = datetime.now(timezone.utc)
     home = match["local_modelo"]
     away = match["visitante_modelo"]
     ev_id = str(match["event_id"])
@@ -1165,7 +1184,7 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
         }
     else:
         pick_oficial = seleccionar_pick_ideal_con_momio(bloque_deportivo, bloque_mercado, home, away)
-        pick_oficial["congelado"] = True
+        pick_oficial["congelado"] = _is_sealed_8pm_previous_day(match["fecha_utc"], now)
 
     return {
         "partido_info": {
@@ -1222,6 +1241,7 @@ def _run_background_compute():
             payload = {
                 "cargando": False,
                 "actualizado_utc": datetime.now(timezone.utc).isoformat(),
+                "regla_cierre": "8:00 PM CDMX del día anterior al partido",
                 "total_partidos_jornada": len(resultados),
                 "partidos": resultados
             }
@@ -1260,6 +1280,7 @@ def health_check():
         "liga": "Premier League (2026-2027)",
         "modelo_iniciado": MODEL_START_DATE,
         "cuota_minima": MIN_ODDS_ALLOWED,
+        "regla_cierre_pick": "8:00 PM CDMX día anterior al partido",
         "modulos_activos": ["Dixon-Coles", "Elo", "Rival-Directo", "Plantilla-vs-Racha", "Corners-Bandas", "Tarjetas-Disciplina"],
         "respaldo_github_activo": bool(GITHUB_TOKEN),
         "calculando": _IS_COMPUTING,
@@ -1302,7 +1323,7 @@ def get_premier_real_audit() -> Dict[str, Any]:
         slate_week = fetch_full_round_espn_slate(known_teams, standings_table)
         for m in slate_week:
             ev_id = str(m["event_id"])
-            if ev_id not in registros:
+            if ev_id not in registros and _is_sealed_8pm_previous_day(m["fecha_utc"], now):
                 ref_dt = datetime.fromisoformat(m["fecha_utc"].replace("Z", "+00:00"))
                 home = m["local_modelo"]
                 away = m["visitante_modelo"]
