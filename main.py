@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="5.2.0"
+    version="5.3.0"
 )
 
 app.add_middleware(
@@ -349,7 +349,7 @@ def _get_current_played_round(standings_table: list) -> int:
         max_jj = max((r.get("jj", 0) for r in standings_table), default=0)
         if 1 <= max_jj <= 38:
             return max_jj
-    return 14
+    return 15
 
 def build_table_pressure_from_cached(table: List[Dict[str, Any]], home_team: str, away_team: str) -> Dict[str, Any]:
     if len(table) < 18:
@@ -460,16 +460,16 @@ def parse_espn_events_to_slate(events: list, known_teams: list, seen_ids: set, n
 
 def fetch_full_round_espn_slate(known_teams: list, standings_table: list = None) -> list:
     """
-    Obtiene los partidos futuros ordenados cronológicamente y los asigna
-    en bloques exactos de 10 partidos por jornada (J15: 10, J16: 10, etc.).
+    Consulta únicamente la jornada de esta semana (ventana de 7 días),
+    evitando congelar partidos lejanos sin momios, bajas ni noticias reales.
     """
     now = datetime.now(timezone.utc)
-    limit_dt = now + timedelta(days=15)
+    limit_dt = now + timedelta(days=7)
     seen_ids = set()
     slate = []
 
     urls_to_fetch = ["https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"]
-    for d in range(0, 15):
+    for d in range(0, 7):
         day_str = (now + timedelta(days=d)).strftime("%Y%m%d")
         urls_to_fetch.append(f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={day_str}")
 
@@ -481,14 +481,29 @@ def fetch_full_round_espn_slate(known_teams: list, standings_table: list = None)
                 slate.extend(parse_espn_events_to_slate(events, known_teams, seen_ids, now, limit_dt))
 
     slate.sort(key=lambda x: x["fecha_utc"])
-    next_j = _get_current_played_round(standings_table) + 1
-    for idx, item in enumerate(slate):
-        item["jornada_num"] = min(38, next_j + (idx // 10))
+    # Tomar máximo los 10 partidos de la jornada inmediata en curso / próxima semana
+    slate = slate[:10]
+    current_j = _get_current_played_round(standings_table)
+    for item in slate:
+        item["jornada_num"] = current_j
     return slate
 
 def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> Dict[str, Any]:
+    """
+    Selector jerárquico calibrado con filtros estrictos de probabilidad y xG:
+    1) ML directo solo si prob >= 57.0% y ventaja >= 20.0% (evita favoritos falsos).
+    2) Over 2.5 solo si prob >= 58.5% Y xG combinado >= 2.70.
+    3) Under 2.5 solo si prob >= 59.5% Y xG combinado <= 2.08 (evita Unders en partidos abiertos).
+    4) Ambos Anotan SÍ solo si prob >= 58.5% Y ambos xG >= 1.15.
+    5) Cobertura Doble Oportunidad (1X / X2) cuando el cruce es cerrado (72% - 85% prob).
+    """
     p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
     pgol = dep["simulacion_monte_carlo"]["mercados_goles_pct"]
+    elo = dep["fuerzas_y_elo_dinamico"]
+
+    xg_h = float(elo.get("xg_proyectado_local", 1.35))
+    xg_a = float(elo.get("xg_proyectado_visitante", 1.15))
+    xg_tot = xg_h + xg_a
 
     p1 = p1x2["local_1"]
     p2 = p1x2["visita_2"]
@@ -496,20 +511,24 @@ def seleccionar_pick_inteligente(dep: Dict[str, Any], home: str, away: str) -> D
     p1x = round(p1 + pX, 1)
     px2 = round(p2 + pX, 1)
 
-    if p1 >= 49.5 and (p1 - p2) >= 12.0:
+    if p1 >= 57.0 and (p1 - p2) >= 20.0:
         return {"tipo": "1", "label": f"{home} gana (ML)", "prob": p1}
-    if p2 >= 49.5 and (p2 - p1) >= 12.0:
+    if p2 >= 57.0 and (p2 - p1) >= 20.0:
         return {"tipo": "2", "label": f"{away} gana (ML)", "prob": p2}
 
-    especiales = [
-        {"tipo": "O25", "label": "Over 2.5 Goles", "prob": pgol["over_2_5"]},
-        {"tipo": "BTTS_Y", "label": "Ambos Anotan · SÍ", "prob": pgol["ambos_anotan_SI"]},
-        {"tipo": "U25", "label": "Under 2.5 Goles", "prob": pgol["under_2_5"]},
-        {"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"]},
-    ]
-    especiales.sort(key=lambda x: x["prob"], reverse=True)
-    if especiales[0]["prob"] >= 53.5:
-        return especiales[0]
+    candidatos_goles = []
+    if pgol["over_2_5"] >= 58.5 and xg_tot >= 2.70:
+        candidatos_goles.append({"tipo": "O25", "label": "Over 2.5 Goles", "prob": pgol["over_2_5"]})
+    if pgol["under_2_5"] >= 59.5 and xg_tot <= 2.08:
+        candidatos_goles.append({"tipo": "U25", "label": "Under 2.5 Goles", "prob": pgol["under_2_5"]})
+    if pgol["ambos_anotan_SI"] >= 58.5 and xg_h >= 1.15 and xg_a >= 1.15:
+        candidatos_goles.append({"tipo": "BTTS_Y", "label": "Ambos Anotan · SÍ", "prob": pgol["ambos_anotan_SI"]})
+    if pgol["ambos_anotan_NO"] >= 60.0 and (xg_h <= 0.85 or xg_a <= 0.78):
+        candidatos_goles.append({"tipo": "BTTS_N", "label": "Ambos Anotan · NO", "prob": pgol["ambos_anotan_NO"]})
+
+    if candidatos_goles:
+        candidatos_goles.sort(key=lambda x: x["prob"], reverse=True)
+        return candidatos_goles[0]
 
     if p1x >= px2:
         return {"tipo": "1X", "label": f"{home} o Empate (1X)", "prob": p1x}
@@ -599,26 +618,35 @@ def save_audit_store(store: Dict[str, Any]):
             pass
         threading.Thread(target=_sync_audit_to_github, args=(store,), daemon=True).start()
 
-def _rebalance_pending_jornadas(registros: Dict[str, Any], standings_table: list) -> bool:
+def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
     """
-    Garantiza que los partidos pendientes futuros se agrupen estrictamente
-    en bloques cronológicos de 10 juegos por jornada (J15: 10, J16: 10, J17: 10...),
-    sin alterar nunca los picks congelados ni las jornadas ya finalizadas.
+    Mantiene las jornadas históricas J12 (10), J13 (10), J14 (10) intactas,
+    agrupa los 10 partidos de la semana del 12-14 Dic como Jornada 15 (9 jugados + 1 hoy),
+    y elimina partidos lejanos (J17+) que aún no corresponden a esta semana.
     """
-    fin_items = [r for r in registros.values() if r.get("estado") == "FINALIZADO"]
-    max_fin_j = max((int(r.get("jornada_num", 14)) for r in fin_items), default=_get_current_played_round(standings_table))
-    base_pend_j = max(max_fin_j + 1, _get_current_played_round(standings_table) + 1)
-
-    pend_items = sorted(
-        [r for r in registros.values() if r.get("estado") != "FINALIZADO"],
-        key=lambda x: x["fecha_utc"]
-    )
+    now = datetime.now(timezone.utc)
+    max_allowed_dt = now + timedelta(days=7)
     changed = False
-    for idx, reg in enumerate(pend_items):
-        target_j = min(38, base_pend_j + (idx // 10))
-        if int(reg.get("jornada_num", 0)) != target_j:
-            reg["jornada_num"] = target_j
+
+    # 1. Eliminar partidos lejanos que aún no están finalizados y superan la ventana de 7 días
+    for ev_id, reg in list(registros.items()):
+        if reg.get("estado") != "FINALIZADO":
+            try:
+                ev_dt = datetime.fromisoformat(reg["fecha_utc"].replace("Z", "+00:00"))
+                if ev_dt > max_allowed_dt:
+                    del registros[ev_id]
+                    changed = True
+            except Exception:
+                pass
+
+    # 2. Ordenar todos los partidos válidos cronológicamente y asignar bloques exactos de 10 por jornada
+    ordered = sorted(registros.values(), key=lambda x: x["fecha_utc"])
+    for idx, reg in enumerate(ordered):
+        expected_j = 12 + (idx // 10)
+        if int(reg.get("jornada_num", 0)) != expected_j:
+            reg["jornada_num"] = expected_j
             changed = True
+
     return changed
 
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
@@ -629,9 +657,6 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
     for item in resultados:
         info = item["partido_info"]
         ev_id = str(info["event_id"])
-        j_num = int(info.get("jornada_num", 15))
-        if j_num < MIN_AUDIT_JORNADA:
-            continue
         if ev_id in registros:
             continue
 
@@ -644,7 +669,7 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
 
         registros[ev_id] = {
             "event_id": ev_id,
-            "jornada_num": j_num,
+            "jornada_num": int(info.get("jornada_num", 15)),
             "fecha_utc": info["fecha_utc"],
             "emitido_utc": datetime.now(timezone.utc).isoformat(),
             "pick_congelado": True,
@@ -666,32 +691,28 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
         }
         changed = True
 
-    hist_df = get_historical_cached()
-    known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
-    standings_table = get_standings_cached(known_teams)
-    if _rebalance_pending_jornadas(registros, standings_table):
+    if _normalize_round_assignments(registros):
         changed = True
 
     if changed:
         save_audit_store(store)
 
-def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: list) -> bool:
+def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
     """
-    Sincroniza los partidos finalizados recientes (J12, J13, J14 y las nuevas jornadas que vayan concluyendo):
-    - Si el partido YA estaba registrado pre-juego, MANTIENE INTACTO su pick original y su jornada asignada,
-      y solo califica el resultado real (✓ o ✗).
-    - Si faltaba en el arranque inicial (J12, J13, J14), los agrupa exactamente de 10 en 10.
+    Sincroniza los partidos cerrados desde la J12 hasta hoy (39 partidos: 10 J12 + 10 J13 + 10 J14 + 9 J15)
+    manteniendo intactos los picks congelados y agregando hoy HUL vs TOT como juego 10 de J15.
     """
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=22)
+    cutoff = datetime(2026, 11, 26, tzinfo=timezone.utc)
     hist_df = get_historical_cached()
     known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
     team_cups = get_recent_cup_matches_cached(known_teams)
     changed = False
 
+    days_back = max(24, (now - cutoff).days + 1)
     urls = [
         f"https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={(now - timedelta(days=d)).strftime('%Y%m%d')}"
-        for d in range(0, 23)
+        for d in range(0, days_back)
     ]
 
     finished_events = []
@@ -717,9 +738,8 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
                 finished_events.append((ev_dt, ev))
 
     finished_events.sort(key=lambda x: x[0])
-    finished_events = finished_events[-30:]
 
-    for idx, (ev_dt, ev) in enumerate(finished_events):
+    for ev_dt, ev in finished_events:
         ev_id = str(ev.get("id", ""))
         comp = ev["competitions"][0]
         comps = comp["competitors"]
@@ -728,7 +748,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
         hg = int(hc.get("score", 0))
         ag = int(ac.get("score", 0))
 
-        # Caso 1: Ya estaba registrado pre-juego -> conservar su jornada y su pick congelado, solo calificar marcador
+        # Si ya estaba registrado pre-juego -> conservar su pick congelado intacto, solo calificar resultado
         if ev_id in registros:
             reg = registros[ev_id]
             if reg.get("estado") != "FINALIZADO":
@@ -740,8 +760,6 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
                 changed = True
             continue
 
-        # Caso 2: Reconstrucción inicial de J12 / J13 / J14 (10 juegos cada una)
-        real_j = 12 + (idx // 10)
         home_espn = hc["team"]["displayName"]
         away_espn = ac["team"]["displayName"]
         home = normalize_team(home_espn, known_teams)
@@ -767,7 +785,7 @@ def _sync_recent_finished_matches(registros: Dict[str, Any], standings_table: li
 
         registros[ev_id] = {
             "event_id": ev_id,
-            "jornada_num": real_j,
+            "jornada_num": 12,
             "fecha_utc": ev.get("date", ""),
             "emitido_utc": pre_dt.isoformat(),
             "pick_congelado": True,
@@ -947,15 +965,61 @@ def get_premier_real_audit() -> Dict[str, Any]:
         changed = False
         now = datetime.now(timezone.utc)
 
+        # 1. Sincronizar resultados cerrados desde J12 hasta hoy
+        if _sync_recent_finished_matches(registros):
+            changed = True
+
+        # 2. Asegurar que los partidos de esta semana (incluyendo HUL vs TOT hoy) estén registrados
         hist_df = get_historical_cached()
         known_teams = sorted(list(set(hist_df["HomeTeam"]).union(set(hist_df["AwayTeam"]))))
         standings_table = get_standings_cached(known_teams)
+        team_cups = get_recent_cup_matches_cached(known_teams)
 
-        # 1. Sincronizar los partidos cerrados de J12, J13, J14 y jornadas sucesivas
-        if _sync_recent_finished_matches(registros, standings_table):
-            changed = True
+        slate_week = fetch_full_round_espn_slate(known_teams, standings_table)
+        for m in slate_week:
+            ev_id = str(m["event_id"])
+            if ev_id not in registros:
+                ref_dt = datetime.fromisoformat(m["fecha_utc"].replace("Z", "+00:00"))
+                home = m["local_modelo"]
+                away = m["visitante_modelo"]
+                windows = extract_team_windows(hist_df, home, away, ref_dt)
+                cup_fat = _build_cup_fatigue_for_match(team_cups, home, away, ref_dt)
+                dep = analyze_sports_and_context(
+                    df=hist_df,
+                    home_team=home,
+                    away_team=away,
+                    windows=windows,
+                    injuries=m["bajas_reportadas"],
+                    former_players=[],
+                    cup_fatigue=cup_fat
+                )
+                p1x2 = dep["simulacion_monte_carlo"]["probabilidades_1X2_pct"]
+                pick = seleccionar_pick_inteligente(dep, home, away)
+                registros[ev_id] = {
+                    "event_id": ev_id,
+                    "jornada_num": 15,
+                    "fecha_utc": m["fecha_utc"],
+                    "emitido_utc": now.isoformat(),
+                    "pick_congelado": True,
+                    "local": home,
+                    "visitante": away,
+                    "local_espn": m["local_espn"],
+                    "visitante_espn": m["visitante_espn"],
+                    "pick_tipo": pick["tipo"],
+                    "pick_label": pick["label"],
+                    "prob_pick": pick["prob"],
+                    "favorito_1x2": "1" if p1x2["local_1"] >= p1x2["visita_2"] else "2",
+                    "xg_local": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_local"],
+                    "xg_visita": dep["fuerzas_y_elo_dinamico"]["xg_proyectado_visitante"],
+                    "estado": "PENDIENTE",
+                    "finalizado_utc": None,
+                    "marcador_real": None,
+                    "acerto_pick": None,
+                    "acerto_1x2": None
+                }
+                changed = True
 
-        # 2. Revisar todos los registros pendientes y calificar solo el pick congelado al terminar
+        # 3. Calificar pendientes si ya concluyeron
         for ev_id, reg in list(registros.items()):
             if reg.get("estado") == "FINALIZADO":
                 continue
@@ -986,14 +1050,13 @@ def get_premier_real_audit() -> Dict[str, Any]:
             except Exception:
                 continue
 
-        # 3. Agrupar los partidos pendientes futuros en bloques exactos de 10 juegos (J15: 10, J16: 10, J17: 10...)
-        if _rebalance_pending_jornadas(registros, standings_table):
+        # 4. Normalizar bloques exactos de 10 juegos por jornada y depurar jornadas lejanas (J17+)
+        if _normalize_round_assignments(registros):
             changed = True
 
         if changed:
             save_audit_store(store)
 
-        # Acumular TODAS las jornadas desde J12 hasta J38 sin borrar ninguna
         jornadas_map: Dict[int, List[Dict[str, Any]]] = {}
         for reg in registros.values():
             j_num = int(reg.get("jornada_num", 15))
