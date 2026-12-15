@@ -145,7 +145,8 @@ def _summarize_team_matches(sub_df: pd.DataFrame, team: str) -> Dict[str, Any]:
             "amarillas_favor": 1.9,
             "rojas_favor": 0.07,
             "tarjetas_provocadas": 1.9,
-            "racha_ultimos_5": "N/D"
+            "racha_ultimos_5": "N/D",
+            "ultimos_5_detallados": []
         }
 
     pts_list, gf_list, gc_list = [], [], []
@@ -153,23 +154,35 @@ def _summarize_team_matches(sub_df: pd.DataFrame, team: str) -> Dict[str, Any]:
     cf_list, cc_list = [], []
     ff_list, yf_list, rf_list, y_prov_list = [], [], [], []
     resultados_letras = []
+    detalles_partidos = []
 
     for _, row in sub_df.iterrows():
         is_home = row["HomeTeam"] == team
-        gf = float(row["FTHG"] if is_home else row["FTAG"])
-        gc = float(row["FTAG"] if is_home else row["FTHG"])
+        rival = str(row["AwayTeam"] if is_home else row["HomeTeam"])
+        gf_int = int(row["FTHG"] if is_home else row["FTAG"])
+        gc_int = int(row["FTAG"] if is_home else row["FTHG"])
+        gf = float(gf_int)
+        gc = float(gc_int)
         gf_list.append(gf)
         gc_list.append(gc)
 
         if gf > gc:
             pts_list.append(3.0)
-            resultados_letras.append("G")
+            res_letra = "G"
         elif gf == gc:
             pts_list.append(1.0)
-            resultados_letras.append("E")
+            res_letra = "E"
         else:
             pts_list.append(0.0)
-            resultados_letras.append("P")
+            res_letra = "P"
+        resultados_letras.append(res_letra)
+
+        detalles_partidos.append({
+            "rival": rival,
+            "sede": "H" if is_home else "A",
+            "marcador": f"{gf_int}-{gc_int}",
+            "resultado": res_letra
+        })
 
         tiros_f = float(row["HS"] if is_home else row["AS"])
         tiros_c = float(row["AS"] if is_home else row["HS"])
@@ -211,7 +224,8 @@ def _summarize_team_matches(sub_df: pd.DataFrame, team: str) -> Dict[str, Any]:
         "amarillas_favor": round(float(np.mean(yf_list)), 2),
         "rojas_favor": round(float(np.mean(rf_list)), 3),
         "tarjetas_provocadas": round(float(np.mean(y_prov_list)), 2),
-        "racha_ultimos_5": "-".join(resultados_letras[-5:])
+        "racha_ultimos_5": "-".join(resultados_letras[-5:]),
+        "ultimos_5_detallados": detalles_partidos[-5:]
     }
 
 
