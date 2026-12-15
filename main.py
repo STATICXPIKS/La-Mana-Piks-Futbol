@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="6.7.0"
+    version="6.8.0"
 )
 
 app.add_middleware(
@@ -45,7 +45,7 @@ _COMPUTE_STARTED_AT = 0.0
 _LAST_ERROR = ""
 _STEP_STATUS = "Iniciando"
 CACHE_TTL_SECONDS = 1800
-DISK_CACHE_FILE = "jornada_cache_v4.json"
+DISK_CACHE_FILE = "jornada_cache_v5.json"
 AUDIT_LOG_FILE = "auditoria_oficial_jornadas.json"
 MODEL_START_DATE = "2026-11-25"
 MIN_AUDIT_JORNADA = 12
@@ -842,10 +842,6 @@ def _calificar_pick(p_tipo: str, hg: int, ag: int, extras: Optional[Dict[str, Op
     )
 
 def _is_sealed_8pm_previous_day(fecha_utc: str, now_dt: datetime) -> bool:
-    """
-    Sella oficialmente el pick a partir de las 8:00 PM (20:00 hrs CDMX) del día
-    calendario anterior al partido (ej. viernes 8:00 PM para juegos del sábado).
-    """
     try:
         ev_utc = datetime.fromisoformat(fecha_utc.replace("Z", "+00:00"))
         ev_mx = ev_utc.astimezone(MX_TZ)
@@ -874,7 +870,7 @@ def _sync_audit_to_github(store: Dict[str, Any]):
         content_str = json.dumps(store, ensure_ascii=False, indent=2)
         b64_content = base64.b64encode(content_str.encode("utf-8")).decode("utf-8")
         payload = {
-            "message": f"Audit sync 8pm-prev-day ({len(store.get('registros', {}))} partidos)",
+            "message": f"Audit sync ({len(store.get('registros', {}))} partidos)",
             "content": b64_content,
             "branch": "main"
         }
@@ -954,10 +950,6 @@ def _normalize_round_assignments(registros: Dict[str, Any]) -> bool:
     return changed
 
 def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
-    """
-    Sella oficialmente cada pick en Auditoría a partir de las 8:00 PM CDMX
-    del día anterior al partido.
-    """
     store = load_audit_store()
     registros = store.setdefault("registros", {})
     now = datetime.now(timezone.utc)
@@ -1166,6 +1158,8 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
         weather_context=weather_info
     )
 
+    bloque_deportivo["ultimos_5_local"] = windows["local"]["reciente_6"].get("ultimos_5_detallados", [])
+    bloque_deportivo["ultimos_5_visitante"] = windows["visitante"]["reciente_6"].get("ultimos_5_detallados", [])
     bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
     bloque_deportivo["factores_extra_cancha"]["estadio_y_clima"] = weather_info
     bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = table_pressure
@@ -1504,6 +1498,8 @@ def simulate_custom_match(local: str, visitante: str) -> Dict[str, Any]:
             standings_context=t_press,
             weather_context=w_info
         )
+        bloque_deportivo["ultimos_5_local"] = windows["local"]["reciente_6"].get("ultimos_5_detallados", [])
+        bloque_deportivo["ultimos_5_visitante"] = windows["visitante"]["reciente_6"].get("ultimos_5_detallados", [])
         bloque_deportivo["estilos_de_juego_y_neutralizacion"] = _get_tactical_cached(hist_df, home, away)
         bloque_deportivo["factores_extra_cancha"]["estadio_y_clima"] = w_info
         bloque_deportivo["factores_extra_cancha"]["presion_tabla_y_clasificacion"] = t_press
