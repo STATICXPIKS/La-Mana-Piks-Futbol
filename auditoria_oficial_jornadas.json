@@ -23,7 +23,9 @@
       "marcador_real": "0–2",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.7
+      "momio_pick": 1.7,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879206"
     },
     "401878744": {
       "event_id": "401878744",
@@ -46,7 +48,9 @@
       "marcador_real": "0–3",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.55
+      "momio_pick": 1.55,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878744"
     },
     "401878743": {
       "event_id": "401878743",
@@ -69,7 +73,9 @@
       "marcador_real": "0–0",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.71
+      "momio_pick": 1.71,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878743"
     },
     "401878742": {
       "event_id": "401878742",
@@ -92,7 +98,9 @@
       "marcador_real": "3–3",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.49
+      "momio_pick": 1.49,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878742"
     },
     "401878746": {
       "event_id": "401878746",
@@ -115,7 +123,9 @@
       "marcador_real": "4–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.52
+      "momio_pick": 1.52,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878746"
     },
     "401878745": {
       "event_id": "401878745",
@@ -138,7 +148,9 @@
       "marcador_real": "2–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.63
+      "momio_pick": 1.63,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878745"
     },
     "401878741": {
       "event_id": "401878741",
@@ -161,7 +173,9 @@
       "marcador_real": "2–2",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.57
+      "momio_pick": 1.57,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878741"
     },
     "401879208": {
       "event_id": "401879208",
@@ -184,7 +198,9 @@
       "marcador_real": "0–6",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.68
+      "momio_pick": 1.68,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879208"
     },
     "401879207": {
       "event_id": "401879207",
@@ -207,7 +223,9 @@
       "marcador_real": "2–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.3
+      "momio_pick": 1.3,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879207"
     },
     "401879205": {
       "event_id": "401879205",
@@ -230,7 +248,9 @@
       "marcador_real": "2–0",
       "acerto_pick": false,
       "acerto_1x2": true,
-      "momio_pick": 1.68
+      "momio_pick": 1.68,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879205"
     },
     "401879203": {
       "event_id": "401879203",
@@ -253,7 +273,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.61
+      "momio_pick": 1.61,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879203"
     },
     "401878740": {
       "event_id": "401878740",
@@ -276,7 +298,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.68
+      "momio_pick": 1.68,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878740"
     },
     "401879201": {
       "event_id": "401879201",
@@ -299,7 +323,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.3
+      "momio_pick": 1.3,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879201"
     },
     "401879199": {
       "event_id": "401879199",
@@ -322,7 +348,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.53
+      "momio_pick": 1.53,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879199"
     },
     "401879200": {
       "event_id": "401879200",
@@ -345,7 +373,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.74
+      "momio_pick": 1.74,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879200"
     },
     "401878739": {
       "event_id": "401878739",
@@ -368,7 +398,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.57
+      "momio_pick": 1.57,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878739"
     },
     "401879198": {
       "event_id": "401879198",
@@ -391,7 +423,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.37
+      "momio_pick": 1.37,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879198"
     },
     "401878738": {
       "event_id": "401878738",
@@ -414,7 +448,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.42
+      "momio_pick": 1.42,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "878738"
     },
     "401879204": {
       "event_id": "401879204",
@@ -437,7 +473,9 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null,
-      "momio_pick": 1.41
+      "momio_pick": 1.41,
+      "sellado_en": "07 DIC · 12:09 PM CDMX",
+      "hash_id": "879204"
     },
     "401879221": {
       "event_id": "401879221",
@@ -460,7 +498,9 @@
       "marcador_real": "2–0",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.73
+      "momio_pick": 1.73,
+      "sellado_en": "01 DIC · 01:00 PM CDMX",
+      "hash_id": "879221"
     },
     "401879222": {
       "event_id": "401879222",
@@ -483,7 +523,9 @@
       "marcador_real": "2–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.61
+      "momio_pick": 1.61,
+      "sellado_en": "02 DIC · 12:30 PM CDMX",
+      "hash_id": "879222"
     },
     "401879220": {
       "event_id": "401879220",
@@ -506,7 +548,9 @@
       "marcador_real": "1–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.41
+      "momio_pick": 1.41,
+      "sellado_en": "02 DIC · 12:30 PM CDMX",
+      "hash_id": "879220"
     },
     "401879219": {
       "event_id": "401879219",
@@ -529,7 +573,9 @@
       "marcador_real": "2–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.35
+      "momio_pick": 1.35,
+      "sellado_en": "02 DIC · 12:30 PM CDMX",
+      "hash_id": "879219"
     },
     "401879218": {
       "event_id": "401879218",
@@ -552,7 +598,9 @@
       "marcador_real": "2–0",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.37
+      "momio_pick": 1.37,
+      "sellado_en": "02 DIC · 12:30 PM CDMX",
+      "hash_id": "879218"
     },
     "401879223": {
       "event_id": "401879223",
@@ -575,7 +623,9 @@
       "marcador_real": "0–0",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.37
+      "momio_pick": 1.37,
+      "sellado_en": "02 DIC · 01:15 PM CDMX",
+      "hash_id": "879223"
     },
     "401878751": {
       "event_id": "401878751",
@@ -598,7 +648,9 @@
       "marcador_real": "2–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.86
+      "momio_pick": 1.86,
+      "sellado_en": "02 DIC · 01:15 PM CDMX",
+      "hash_id": "878751"
     },
     "401878750": {
       "event_id": "401878750",
@@ -621,7 +673,9 @@
       "marcador_real": "1–1",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.62
+      "momio_pick": 1.62,
+      "sellado_en": "02 DIC · 01:15 PM CDMX",
+      "hash_id": "878750"
     },
     "401879217": {
       "event_id": "401879217",
@@ -644,7 +698,9 @@
       "marcador_real": "2–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.46
+      "momio_pick": 1.46,
+      "sellado_en": "02 DIC · 01:15 PM CDMX",
+      "hash_id": "879217"
     },
     "401878749": {
       "event_id": "401878749",
@@ -667,7 +723,9 @@
       "marcador_real": "1–1",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.71
+      "momio_pick": 1.71,
+      "sellado_en": "03 DIC · 01:00 PM CDMX",
+      "hash_id": "878749"
     },
     "401879213": {
       "event_id": "401879213",
@@ -690,7 +748,9 @@
       "marcador_real": "3–0",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.23
+      "momio_pick": 1.23,
+      "sellado_en": "05 DIC · 05:30 AM CDMX",
+      "hash_id": "879213"
     },
     "401879216": {
       "event_id": "401879216",
@@ -713,7 +773,9 @@
       "marcador_real": "0–2",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.89
+      "momio_pick": 1.89,
+      "sellado_en": "05 DIC · 08:00 AM CDMX",
+      "hash_id": "879216"
     },
     "401879215": {
       "event_id": "401879215",
@@ -736,7 +798,9 @@
       "marcador_real": "3–3",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.64
+      "momio_pick": 1.64,
+      "sellado_en": "05 DIC · 08:00 AM CDMX",
+      "hash_id": "879215"
     },
     "401879211": {
       "event_id": "401879211",
@@ -759,7 +823,9 @@
       "marcador_real": "2–1",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.88
+      "momio_pick": 1.88,
+      "sellado_en": "05 DIC · 08:00 AM CDMX",
+      "hash_id": "879211"
     },
     "401879210": {
       "event_id": "401879210",
@@ -782,7 +848,9 @@
       "marcador_real": "3–1",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.2
+      "momio_pick": 1.2,
+      "sellado_en": "05 DIC · 09:35 AM CDMX",
+      "hash_id": "879210"
     },
     "401878747": {
       "event_id": "401878747",
@@ -805,7 +873,9 @@
       "marcador_real": "0–0",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.64
+      "momio_pick": 1.64,
+      "sellado_en": "05 DIC · 10:30 AM CDMX",
+      "hash_id": "878747"
     },
     "401879214": {
       "event_id": "401879214",
@@ -828,7 +898,9 @@
       "marcador_real": "1–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.38
+      "momio_pick": 1.38,
+      "sellado_en": "05 DIC · 01:00 PM CDMX",
+      "hash_id": "879214"
     },
     "401879212": {
       "event_id": "401879212",
@@ -851,7 +923,9 @@
       "marcador_real": "2–2",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.58
+      "momio_pick": 1.58,
+      "sellado_en": "06 DIC · 07:00 AM CDMX",
+      "hash_id": "879212"
     },
     "401878748": {
       "event_id": "401878748",
@@ -874,7 +948,9 @@
       "marcador_real": "0–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.62
+      "momio_pick": 1.62,
+      "sellado_en": "06 DIC · 07:00 AM CDMX",
+      "hash_id": "878748"
     },
     "401879209": {
       "event_id": "401879209",
@@ -897,7 +973,9 @@
       "marcador_real": "1–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.41
+      "momio_pick": 1.41,
+      "sellado_en": "06 DIC · 09:30 AM CDMX",
+      "hash_id": "879209"
     },
     "401879225": {
       "event_id": "401879225",
@@ -920,7 +998,9 @@
       "marcador_real": "3–2",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.77
+      "momio_pick": 1.77,
+      "sellado_en": "27 NOV · 01:00 PM CDMX",
+      "hash_id": "879225"
     },
     "401879227": {
       "event_id": "401879227",
@@ -943,7 +1023,9 @@
       "marcador_real": "3–0",
       "acerto_pick": false,
       "acerto_1x2": true,
-      "momio_pick": 1.76
+      "momio_pick": 1.76,
+      "sellado_en": "28 NOV · 08:00 AM CDMX",
+      "hash_id": "879227"
     },
     "401879226": {
       "event_id": "401879226",
@@ -966,7 +1048,9 @@
       "marcador_real": "0–4",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.34
+      "momio_pick": 1.34,
+      "sellado_en": "28 NOV · 08:00 AM CDMX",
+      "hash_id": "879226"
     },
     "401878752": {
       "event_id": "401878752",
@@ -989,7 +1073,9 @@
       "marcador_real": "2–2",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.3
+      "momio_pick": 1.3,
+      "sellado_en": "28 NOV · 10:30 AM CDMX",
+      "hash_id": "878752"
     },
     "401879229": {
       "event_id": "401879229",
@@ -1012,7 +1098,9 @@
       "marcador_real": "1–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.72
+      "momio_pick": 1.72,
+      "sellado_en": "29 NOV · 05:00 AM CDMX",
+      "hash_id": "879229"
     },
     "401879231": {
       "event_id": "401879231",
@@ -1035,7 +1123,9 @@
       "marcador_real": "0–1",
       "acerto_pick": false,
       "acerto_1x2": false,
-      "momio_pick": 1.72
+      "momio_pick": 1.72,
+      "sellado_en": "29 NOV · 07:05 AM CDMX",
+      "hash_id": "879231"
     },
     "401879230": {
       "event_id": "401879230",
@@ -1058,7 +1148,9 @@
       "marcador_real": "2–3",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.67
+      "momio_pick": 1.67,
+      "sellado_en": "29 NOV · 07:05 AM CDMX",
+      "hash_id": "879230"
     },
     "401879228": {
       "event_id": "401879228",
@@ -1081,7 +1173,9 @@
       "marcador_real": "1–2",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.77
+      "momio_pick": 1.77,
+      "sellado_en": "29 NOV · 07:05 AM CDMX",
+      "hash_id": "879228"
     },
     "401879224": {
       "event_id": "401879224",
@@ -1104,7 +1198,9 @@
       "marcador_real": "0–2",
       "acerto_pick": true,
       "acerto_1x2": true,
-      "momio_pick": 1.41
+      "momio_pick": 1.41,
+      "sellado_en": "29 NOV · 07:05 AM CDMX",
+      "hash_id": "879224"
     },
     "401878753": {
       "event_id": "401878753",
@@ -1127,7 +1223,9 @@
       "marcador_real": "2–2",
       "acerto_pick": true,
       "acerto_1x2": false,
-      "momio_pick": 1.39
+      "momio_pick": 1.39,
+      "sellado_en": "29 NOV · 09:30 AM CDMX",
+      "hash_id": "878753"
     }
   }
 }
