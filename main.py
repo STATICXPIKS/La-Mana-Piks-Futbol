@@ -23,7 +23,7 @@ socket.setdefaulttimeout(8)
 app = FastAPI(
     title="La Maña Picks - Motor Cuantitativo Fútbol",
     description="Análisis independiente de Mercado (Cuotas) y Rendimiento Deportivo/Extra-Cancha basado 100% en datos reales.",
-    version="6.8.0"
+    version="6.9.0"
 )
 
 app.add_middleware(
@@ -59,6 +59,11 @@ HTTP_HEADERS = {
     "Accept": "application/json"
 }
 
+MESES_ES = {
+    1: "ENE", 2: "FEB", 3: "MAR", 4: "ABR", 5: "MAY", 6: "JUN",
+    7: "JUL", 8: "AGO", 9: "SEP", 10: "OCT", 11: "NOV", 12: "DIC"
+}
+
 STADIUMS_DB: Dict[str, Dict[str, Any]] = {
     "Arsenal": {"estadio": "Emirates Stadium", "ciudad": "Londres", "lat": 51.5549, "lon": -0.1084},
     "Aston Villa": {"estadio": "Villa Park", "ciudad": "Birmingham", "lat": 52.5092, "lon": -1.8848},
@@ -81,6 +86,22 @@ STADIUMS_DB: Dict[str, Dict[str, Any]] = {
     "Sunderland": {"estadio": "Stadium of Light", "ciudad": "Sunderland", "lat": 54.9146, "lon": -1.3884},
     "Tottenham": {"estadio": "Tottenham Hotspur Stadium", "ciudad": "Londres", "lat": 51.6042, "lon": -0.0662},
 }
+
+def _format_sealed_mx(iso_str: Optional[str]) -> str:
+    if not iso_str:
+        return "08:00 PM CDMX"
+    try:
+        dt_utc = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        dt_mx = dt_utc.astimezone(MX_TZ)
+        mes = MESES_ES.get(dt_mx.month, "")
+        hora_str = dt_mx.strftime("%I:%M %p")
+        return f"{dt_mx.day:02d} {mes} · {hora_str} CDMX"
+    except Exception:
+        return "08:00 PM CDMX"
+
+def _make_hash_id(ev_id: str) -> str:
+    s = str(ev_id or "").strip()
+    return s[-6:].upper() if s else "SEALED"
 
 def get_cached(key: str):
     item = _CACHE.get(key)
@@ -979,6 +1000,8 @@ def registrar_pronosticos_prejuego(resultados: List[Dict[str, Any]]):
             "estadio": info.get("estadio", ""),
             "clima": info.get("clima", ""),
             "emitido_utc": now.isoformat(),
+            "sellado_en": _format_sealed_mx(now.isoformat()),
+            "hash_id": _make_hash_id(ev_id),
             "pick_congelado": True,
             "local": home,
             "visitante": away,
@@ -1098,6 +1121,8 @@ def _sync_recent_finished_matches(registros: Dict[str, Any]) -> bool:
             "estadio": STADIUMS_DB.get(home, {}).get("estadio", ""),
             "clima": "",
             "emitido_utc": pre_dt.isoformat(),
+            "sellado_en": _format_sealed_mx(pre_dt.isoformat()),
+            "hash_id": _make_hash_id(ev_id),
             "pick_congelado": True,
             "local": home,
             "visitante": away,
@@ -1169,16 +1194,25 @@ def _analyze_single_match(match: Dict[str, Any], hist_df, standings_table, all_r
 
     frozen = audit_registros.get(ev_id)
     if frozen and frozen.get("pick_congelado"):
+        sellado_en_fmt = frozen.get("sellado_en") or _format_sealed_mx(frozen.get("emitido_utc"))
+        hash_val = frozen.get("hash_id") or _make_hash_id(ev_id)
         pick_oficial = {
             "tipo": frozen["pick_tipo"],
             "label": frozen["pick_label"],
             "prob": frozen["prob_pick"],
             "momio": frozen.get("momio_pick") or seleccionar_pick_ideal_con_momio(bloque_deportivo, bloque_mercado, home, away)["momio"],
-            "congelado": True
+            "congelado": True,
+            "sellado": True,
+            "sellado_en": sellado_en_fmt,
+            "hash_id": hash_val
         }
     else:
         pick_oficial = seleccionar_pick_ideal_con_momio(bloque_deportivo, bloque_mercado, home, away)
-        pick_oficial["congelado"] = _is_sealed_8pm_previous_day(match["fecha_utc"], now)
+        is_sealed_now = _is_sealed_8pm_previous_day(match["fecha_utc"], now)
+        pick_oficial["congelado"] = is_sealed_now
+        pick_oficial["sellado"] = is_sealed_now
+        pick_oficial["sellado_en"] = _format_sealed_mx(now.isoformat()) if is_sealed_now else None
+        pick_oficial["hash_id"] = _make_hash_id(ev_id) if is_sealed_now else None
 
     return {
         "partido_info": {
@@ -1287,6 +1321,24 @@ def health_check():
 def get_premier_league_analysis() -> Dict[str, Any]:
     cached_resp = get_cached("jornada_full") or load_disk_jornada_cache()
     if cached_resp is not None and len(cached_resp.get("partidos", [])) > 0:
+        # Sincronizar al vuelo si algún partido ya fue sellado en auditoría
+        try:
+            audit_regs = load_audit_store().get("registros", {})
+            for p in cached_resp.get("partidos", []):
+                ev_id = str(p.get("partido_info", {}).get("event_id", ""))
+                reg = audit_regs.get(ev_id)
+                po = p.setdefault("pick_oficial_congelado", {})
+                if reg and reg.get("pick_congelado"):
+                    po["congelado"] = True
+                    po["sellado"] = True
+                    po["sellado_en"] = reg.get("sellado_en") or _format_sealed_mx(reg.get("emitido_utc"))
+                    po["hash_id"] = reg.get("hash_id") or _make_hash_id(ev_id)
+                elif "sellado" not in po:
+                    po["sellado"] = bool(po.get("congelado", False))
+                    po["sellado_en"] = None
+                    po["hash_id"] = None
+        except Exception:
+            pass
         return cached_resp
 
     trigger_async_compute()
@@ -1346,6 +1398,8 @@ def get_premier_real_audit() -> Dict[str, Any]:
                     "estadio": w_info["estadio"],
                     "clima": w_info["resumen_clima"],
                     "emitido_utc": now.isoformat(),
+                    "sellado_en": _format_sealed_mx(now.isoformat()),
+                    "hash_id": _make_hash_id(ev_id),
                     "pick_congelado": True,
                     "local": home,
                     "visitante": away,
@@ -1369,6 +1423,12 @@ def get_premier_real_audit() -> Dict[str, Any]:
         for reg in registros.values():
             if not reg.get("momio_pick") and reg.get("prob_pick"):
                 reg["momio_pick"] = round(max(1.05, (100.0 / float(reg["prob_pick"])) * 0.955), 2)
+                changed = True
+            if not reg.get("sellado_en"):
+                reg["sellado_en"] = _format_sealed_mx(reg.get("emitido_utc"))
+                changed = True
+            if not reg.get("hash_id"):
+                reg["hash_id"] = _make_hash_id(reg.get("event_id", ""))
                 changed = True
 
         for ev_id, reg in list(registros.items()):
