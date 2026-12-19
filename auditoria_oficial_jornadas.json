@@ -1109,6 +1109,33 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null
+    },
+    "401879203": {
+      "event_id": "401879203",
+      "jornada_num": 16,
+      "fecha_utc": "2026-12-19T12:30Z",
+      "estadio": "Gtech Community Stadium",
+      "clima": "",
+      "emitido_utc": "2026-12-19T02:00:00+00:00",
+      "sellado_en": "18 DIC · 08:00 PM CDMX",
+      "hash_id": "879203",
+      "pick_congelado": true,
+      "local": "Brentford",
+      "visitante": "Newcastle",
+      "local_espn": "Brentford",
+      "visitante_espn": "Newcastle United",
+      "pick_tipo": "1",
+      "pick_label": "Brentford gana (ML)",
+      "prob_pick": 55.46,
+      "momio_pick": 1.72,
+      "favorito_1x2": "1",
+      "xg_local": 1.596,
+      "xg_visita": 0.827,
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-19T16:26:40.514389+00:00",
+      "marcador_real": "1–4",
+      "acerto_pick": false,
+      "acerto_1x2": false
     }
   }
 }
