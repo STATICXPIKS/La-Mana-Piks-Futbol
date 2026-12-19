@@ -1104,11 +1104,11 @@
       "favorito_1x2": "1",
       "xg_local": 1.161,
       "xg_visita": 0.692,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-19T20:59:59.963482+00:00",
+      "marcador_real": "2–1",
+      "acerto_pick": true,
+      "acerto_1x2": true
     },
     "401879203": {
       "event_id": "401879203",
