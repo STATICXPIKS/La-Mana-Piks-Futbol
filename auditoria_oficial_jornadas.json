@@ -1158,11 +1158,11 @@
       "favorito_1x2": "1",
       "xg_local": 2.212,
       "xg_visita": 0.526,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-20T17:51:29.556969+00:00",
+      "marcador_real": "4–0",
+      "acerto_pick": true,
+      "acerto_1x2": true
     },
     "401879198": {
       "event_id": "401879198",
@@ -1185,11 +1185,11 @@
       "favorito_1x2": "1",
       "xg_local": 1.4,
       "xg_visita": 0.909,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-20T17:51:29.556969+00:00",
+      "marcador_real": "2–1",
+      "acerto_pick": false,
+      "acerto_1x2": true
     },
     "401878738": {
       "event_id": "401878738",
@@ -1212,11 +1212,11 @@
       "favorito_1x2": "1",
       "xg_local": 1.228,
       "xg_visita": 1.152,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-20T17:51:29.556969+00:00",
+      "marcador_real": "2–2",
+      "acerto_pick": true,
+      "acerto_1x2": false
     },
     "401879204": {
       "event_id": "401879204",
