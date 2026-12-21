@@ -1239,11 +1239,11 @@
       "favorito_1x2": "1",
       "xg_local": 2.944,
       "xg_visita": 0.778,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-21T02:34:21.254737+00:00",
+      "marcador_real": "3–2",
+      "acerto_pick": true,
+      "acerto_1x2": true
     },
     "401879202": {
       "event_id": "401879202",
