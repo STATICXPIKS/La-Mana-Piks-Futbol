@@ -1244,6 +1244,33 @@
       "marcador_real": null,
       "acerto_pick": null,
       "acerto_1x2": null
+    },
+    "401879202": {
+      "event_id": "401879202",
+      "jornada_num": 16,
+      "fecha_utc": "2026-12-21T20:00Z",
+      "estadio": "Stamford Bridge",
+      "clima": "Parcialmente nublado · 8.6°C · Viento 14 km/h",
+      "emitido_utc": "2026-12-21T02:34:19.278148+00:00",
+      "sellado_en": "20 DIC · 08:34 PM CDMX",
+      "hash_id": "879202",
+      "pick_congelado": true,
+      "local": "Chelsea",
+      "visitante": "Aston Villa",
+      "local_espn": "Chelsea",
+      "visitante_espn": "Aston Villa",
+      "pick_tipo": "2",
+      "pick_label": "Aston Villa gana (ML)",
+      "prob_pick": 61.47,
+      "momio_pick": 1.55,
+      "favorito_1x2": "2",
+      "xg_local": 1.919,
+      "xg_visita": 3.05,
+      "estado": "PENDIENTE",
+      "finalizado_utc": null,
+      "marcador_real": null,
+      "acerto_pick": null,
+      "acerto_1x2": null
     }
   }
 }
