@@ -1266,11 +1266,11 @@
       "favorito_1x2": "2",
       "xg_local": 1.919,
       "xg_visita": 3.05,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-21T23:02:37.110158+00:00",
+      "marcador_real": "0–2",
+      "acerto_pick": true,
+      "acerto_1x2": true
     }
   }
 }
