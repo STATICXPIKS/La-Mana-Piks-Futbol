@@ -1644,11 +1644,11 @@
       "favorito_1x2": "2",
       "xg_local": 0.836,
       "xg_visita": 2.896,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "1–3",
+      "acerto_pick": true,
+      "acerto_1x2": true
     },
     "401879193": {
       "event_id": "401879193",
@@ -1671,11 +1671,11 @@
       "favorito_1x2": "2",
       "xg_local": 1.289,
       "xg_visita": 1.645,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "0–2",
+      "acerto_pick": true,
+      "acerto_1x2": true
     },
     "401879191": {
       "event_id": "401879191",
@@ -1698,11 +1698,11 @@
       "favorito_1x2": "2",
       "xg_local": 0.613,
       "xg_visita": 2.45,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "1–2",
+      "acerto_pick": true,
+      "acerto_1x2": true
     },
     "401879188": {
       "event_id": "401879188",
@@ -1725,11 +1725,11 @@
       "favorito_1x2": "2",
       "xg_local": 1.78,
       "xg_visita": 1.896,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "2–0",
+      "acerto_pick": false,
+      "acerto_1x2": false
     },
     "401879187": {
       "event_id": "401879187",
@@ -1752,11 +1752,11 @@
       "favorito_1x2": "1",
       "xg_local": 1.735,
       "xg_visita": 1.38,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "2–2",
+      "acerto_pick": true,
+      "acerto_1x2": false
     },
     "401879194": {
       "event_id": "401879194",
@@ -1779,11 +1779,11 @@
       "favorito_1x2": "1",
       "xg_local": 2.092,
       "xg_visita": 1.308,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "2–5",
+      "acerto_pick": false,
+      "acerto_1x2": false
     },
     "401879189": {
       "event_id": "401879189",
@@ -1806,11 +1806,11 @@
       "favorito_1x2": "2",
       "xg_local": 0.943,
       "xg_visita": 2.451,
-      "estado": "PENDIENTE",
-      "finalizado_utc": null,
-      "marcador_real": null,
-      "acerto_pick": null,
-      "acerto_1x2": null
+      "estado": "FINALIZADO",
+      "finalizado_utc": "2026-12-30T22:59:50.613544+00:00",
+      "marcador_real": "0–4",
+      "acerto_pick": false,
+      "acerto_1x2": true
     }
   }
 }
